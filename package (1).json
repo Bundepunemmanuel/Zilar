@@ -1,0 +1,11 @@
+{
+  "name": "zilar",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Zilar — know before you buy. Snap a photo, get an instant fair-price verdict.",
+  "dependencies": {
+    "@google/genai": "^1.0.0",
+    "@supabase/supabase-js": "^2.45.0"
+  }
+}
