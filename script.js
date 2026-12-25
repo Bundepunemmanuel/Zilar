@@ -6,7 +6,7 @@ const state = {
   lastResult: null, // holds the parsed scan result for the log-price step
   scanStatus: null, // { used, limit, resetsAt } — fetched from the server, not localStorage
 
-  selectedIntentMode: null, // 'check' | 'best' — chosen on the intent-selector, before the form even reveals
+  selectedIntentMode: 'check', // 'check' | 'best' — defaults to 'check' so the form is ready with zero extra taps
 
   // --- Multi-step flow: /api/identify -> (version pick) -> (wizard) -> /api/scan ---
   pendingMode: null, // 'check' | 'best' — remembers which button started this run
@@ -51,6 +51,8 @@ const els = {
   loadingView: document.getElementById('loadingView'),
   loadingText: document.getElementById('loadingText'),
   versionPickerView: document.getElementById('versionPickerView'),
+  versionPickerHeadline: document.getElementById('versionPickerHeadline'),
+  versionPickerSubhead: document.getElementById('versionPickerSubhead'),
   versionStepLabel: document.getElementById('versionStepLabel'),
   versionList: document.getElementById('versionList'),
   noneOfTheseBtn: document.getElementById('noneOfTheseBtn'),
@@ -68,6 +70,10 @@ const els = {
 
   resultPhoto: document.getElementById('resultPhoto'),
   resultProduct: document.getElementById('resultProduct'),
+  editProductBtn: document.getElementById('editProductBtn'),
+  editProductForm: document.getElementById('editProductForm'),
+  editProductInput: document.getElementById('editProductInput'),
+  cancelEditProductBtn: document.getElementById('cancelEditProductBtn'),
   identificationConfidenceNote: document.getElementById('identificationConfidenceNote'),
   identificationCaveatLine: document.getElementById('identificationCaveatLine'),
   specsSection: document.getElementById('specsSection'),
@@ -526,8 +532,7 @@ els.locationModalBackdrop.addEventListener('click', (e) => {
 
 // ---------- Photo capture (resized client-side before sending) ----------
 
-els.photoInput.addEventListener('change', async (e) => {
-  const file = e.target.files[0];
+async function handleImageFile(file) {
   if (!file) return;
 
   if (!file.type.startsWith('image/')) {
@@ -550,6 +555,46 @@ els.photoInput.addEventListener('change', async (e) => {
   els.photoPreview.src = `data:${resized.mimeType};base64,${resized.base64}`;
   els.photoPreviewWrap.hidden = false;
   els.textDescWrap.hidden = true;
+}
+
+els.photoInput.addEventListener('change', async (e) => {
+  await handleImageFile(e.target.files[0]);
+});
+
+if (els.scanForm) {
+  let dragDepth = 0;
+  els.scanForm.addEventListener('dragenter', (e) => {
+    e.preventDefault();
+    dragDepth += 1;
+    els.scanForm.classList.add('scan-form--dragover');
+  });
+  els.scanForm.addEventListener('dragover', (e) => {
+    e.preventDefault();
+  });
+  els.scanForm.addEventListener('dragleave', (e) => {
+    e.preventDefault();
+    dragDepth = Math.max(0, dragDepth - 1);
+    if (dragDepth === 0) els.scanForm.classList.remove('scan-form--dragover');
+  });
+  els.scanForm.addEventListener('drop', async (e) => {
+    e.preventDefault();
+    dragDepth = 0;
+    els.scanForm.classList.remove('scan-form--dragover');
+    const file = e.dataTransfer?.files?.[0];
+    if (file) await handleImageFile(file);
+  });
+}
+
+document.addEventListener('paste', async (e) => {
+  if (els.scanView.hidden) return;
+  const items = Array.from(e.clipboardData?.items || []);
+  const imageItem = items.find((item) => item.type && item.type.startsWith('image/'));
+  if (!imageItem) return;
+  const file = imageItem.getAsFile();
+  if (file) {
+    e.preventDefault();
+    await handleImageFile(file);
+  }
 });
 
 els.clearPhotoBtn.addEventListener('click', () => {
@@ -724,7 +769,17 @@ function proceedAfterIdentify() {
   }
 
   state.flowStep = 1;
-  const label = stepLabelText('Pick a version');
+  const distinctProducts = new Set(candidates.map((c) => c.product_name).filter(Boolean));
+  const isProductGuessPick = distinctProducts.size > 1;
+  if (els.versionPickerHeadline) {
+    els.versionPickerHeadline.textContent = isProductGuessPick ? 'Which product is this?' : 'Which version is this?';
+  }
+  if (els.versionPickerSubhead) {
+    els.versionPickerSubhead.textContent = isProductGuessPick
+      ? 'Zilar sees a few possibilities — pick the product that actually matches.'
+      : 'Zilar found more than one likely configuration — pick the one that matches.';
+  }
+  const label = stepLabelText(isProductGuessPick ? 'Pick a product' : 'Pick a version');
   els.versionStepLabel.textContent = label;
   els.versionStepLabel.hidden = !label;
   renderVersionPicker(candidates);
@@ -963,32 +1018,30 @@ async function runFinalScan() {
   const mode = state.pendingMode;
   const identification = state.identification;
   const version = state.selectedVersion;
+  const resolvedProductName = version?.product_name || identification.product_name;
+  const resolvedBrand = version?.brand !== undefined ? version.brand : identification.brand;
 
   announce(mode === 'best' ? 'Finding the best price. Please wait.' : 'Checking the price. Please wait.');
   showView(els.loadingView);
   els.loadingText.textContent =
     mode === 'best'
-      ? `Finding the best price for ${identification.product_name}…`
-      : `Checking live prices for ${identification.product_name}…`;
+      ? `Finding the best price for ${resolvedProductName}…`
+      : `Checking live prices for ${resolvedProductName}…`;
 
   try {
     const res = await fetch('/api/scan', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...(await getAuthHeader()) },
       body: JSON.stringify({
-        productName: identification.product_name,
-        brand: identification.brand,
+        productName: resolvedProductName,
+        brand: resolvedBrand,
         specifications: version?.specifications || [],
-        searchQuery: version?.search_query || identification.product_name,
+        searchQuery: version?.search_query || resolvedProductName,
         askingPrice: mode === 'check' ? state.pendingAskingPrice : undefined,
         currency: state.pendingCurrency,
         city: state.location?.city,
         country: state.location?.country,
         mode,
-        // Both come from /api/identify, not computed here — forwarded so a
-        // signed-in user's scan history records the real identification
-        // confidence instead of always being null (see scan.js's own
-        // comment on why this was previously never sent).
         identificationConfidence: identification.identification_confidence,
         uncertaintyReason: identification.uncertainty_reason,
       }),
@@ -1039,30 +1092,31 @@ async function runFinalScan() {
   }
 }
 
-// ---- Intent selector: mode is picked BEFORE any field appears, so the form
-// that follows only ever shows what that mode actually needs (the asking-
-// price field, specifically, is meaningless for "find the best price"). ----
+// ---- Mode selector: always visible above the form so users can start
+// immediately or switch modes in one tap without extra navigation. ----
 
 function selectIntent(mode) {
-  state.selectedIntentMode = mode;
-  els.intentSelector.hidden = true;
+  state.selectedIntentMode = mode === 'best' ? 'best' : 'check';
+  const isBest = state.selectedIntentMode === 'best';
+  els.intentCheckBtn.classList.toggle('intent-card--active', !isBest);
+  els.intentBestBtn.classList.toggle('intent-card--active', isBest);
+  els.intentCheckBtn.setAttribute('aria-checked', String(!isBest));
+  els.intentBestBtn.setAttribute('aria-checked', String(isBest));
   els.scanForm.hidden = false;
-  els.askingPriceGroup.hidden = mode === 'best';
-  els.submitScanBtn.textContent = mode === 'best' ? 'Find the best price' : 'Check the price';
-}
-
-function showIntentSelector() {
-  state.selectedIntentMode = null;
-  els.scanForm.hidden = true;
-  els.intentSelector.hidden = false;
+  els.askingPriceGroup.hidden = isBest;
+  els.submitScanBtn.textContent = isBest ? 'Find the best price' : 'Check the price';
 }
 
 els.intentCheckBtn.addEventListener('click', () => selectIntent('check'));
 els.intentBestBtn.addEventListener('click', () => selectIntent('best'));
-els.changeIntentBtn.addEventListener('click', () => showIntentSelector());
+if (els.changeIntentBtn) {
+  els.changeIntentBtn.addEventListener('click', () => selectIntent('check'));
+}
+
+selectIntent('check');
 
 els.submitScanBtn.addEventListener('click', () => {
-  if (!state.selectedIntentMode) return;
+  if (!state.selectedIntentMode) selectIntent('check');
   if (state.selectedIntentMode === 'best') track('best_price_clicked');
   startScan(state.selectedIntentMode);
 });
@@ -1279,6 +1333,11 @@ function renderResult(data, askingPrice, currency, mode) {
   }
 
   els.resultProduct.textContent = [data.brand, data.product_name].filter(Boolean).join(' · ') || 'Item';
+  if (els.editProductForm && els.editProductBtn && els.editProductInput) {
+    els.editProductForm.hidden = true;
+    els.editProductBtn.hidden = false;
+    els.editProductInput.value = [data.brand, data.product_name].filter(Boolean).join(' ') || '';
+  }
 
   const uncertainIdentification = data.identification_confidence === 'uncertain';
   els.identificationConfidenceNote.textContent = uncertainIdentification
@@ -1487,6 +1546,55 @@ els.savePriceBtn.addEventListener('click', async () => {
   }
 });
 
+// ---------- Inline product-name correction & re-check ----------
+
+if (els.editProductBtn && els.editProductForm && els.editProductInput && els.cancelEditProductBtn) {
+  els.editProductBtn.addEventListener('click', () => {
+    els.editProductBtn.hidden = true;
+    els.editProductForm.hidden = false;
+    els.editProductInput.focus();
+    els.editProductInput.select();
+  });
+
+  els.cancelEditProductBtn.addEventListener('click', () => {
+    els.editProductForm.hidden = true;
+    els.editProductBtn.hidden = false;
+  });
+
+  els.editProductForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const corrected = els.editProductInput.value.trim();
+    if (corrected.length < 2) {
+      els.editProductInput.focus();
+      return;
+    }
+    if (!hasScansLeft()) {
+      showLockedView();
+      return;
+    }
+    state.pendingMode = state.pendingMode || state.lastResult?.mode || state.selectedIntentMode || 'check';
+    state.pendingCurrency = state.pendingCurrency || state.lastResult?.currency || els.currencySelect.value;
+    state.identification = {
+      product_name: corrected,
+      brand: null,
+      identification_caveat: null,
+      identification_confidence: 'confirmed',
+      uncertainty_reason: null,
+      identification_confidence_note: null,
+      version_candidates: [],
+    };
+    state.selectedVersion = {
+      id: 'v1',
+      label: corrected,
+      product_name: corrected,
+      brand: null,
+      search_query: corrected,
+      specifications: [],
+    };
+    await runFinalScan();
+  });
+}
+
 // ---------- Reset for another scan ----------
 
 els.checkAnotherBtn.addEventListener('click', () => {
@@ -1513,7 +1621,7 @@ els.checkAnotherBtn.addEventListener('click', () => {
   els.savePriceBtn.disabled = false;
   els.submitScanBtn.disabled = false;
   els.resultPhoto.hidden = true;
-  showIntentSelector();
+  selectIntent(state.selectedIntentMode || 'check');
 
   renderScansLeftNote();
   if (hasScansLeft()) {
@@ -1523,30 +1631,30 @@ els.checkAnotherBtn.addEventListener('click', () => {
   }
 });
 
-// ---------- Theme toggle (dark default, light optional, remembered) ----------
+// ---------- Theme toggle (white/light default, black/dark optional, remembered) ----------
 
 function applyTheme(theme) {
-  if (theme === 'light') {
-    document.documentElement.setAttribute('data-theme', 'light');
+  if (theme === 'dark') {
+    document.documentElement.setAttribute('data-theme', 'dark');
     els.themeIconMoon.hidden = true;
     els.themeIconSun.hidden = false;
-    els.themeToggle.setAttribute('aria-label', 'Switch to dark mode');
+    els.themeToggle.setAttribute('aria-label', 'Switch to light mode');
   } else {
     document.documentElement.removeAttribute('data-theme');
     els.themeIconMoon.hidden = false;
     els.themeIconSun.hidden = true;
-    els.themeToggle.setAttribute('aria-label', 'Switch to light mode');
+    els.themeToggle.setAttribute('aria-label', 'Switch to dark mode');
   }
 }
 
 function initTheme() {
   const saved = localStorage.getItem('zilar_theme');
-  applyTheme(saved === 'light' ? 'light' : 'dark');
+  applyTheme(saved === 'dark' ? 'dark' : 'light');
 }
 
 els.themeToggle.addEventListener('click', () => {
-  const isLight = document.documentElement.getAttribute('data-theme') === 'light';
-  const next = isLight ? 'dark' : 'light';
+  const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+  const next = isDark ? 'light' : 'dark';
   applyTheme(next);
   localStorage.setItem('zilar_theme', next);
 });

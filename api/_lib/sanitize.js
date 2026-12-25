@@ -107,6 +107,8 @@ export function sanitizeVersionCandidates(list) {
   return list.slice(0, MAX_VERSION_CANDIDATES).map((c, i) => ({
     id: `v${i + 1}`,
     label: sanitizeShortText(c?.label, 120) || `Option ${i + 1}`,
+    ...(c?.product_name ? { product_name: sanitizeShortText(c.product_name) } : {}),
+    ...(c?.brand !== undefined ? { brand: c.brand ? sanitizeShortText(c.brand) : null } : {}),
     search_query: sanitizeShortText(c?.search_query, MAX_FIELD_LEN),
     specifications: sanitizeSpecs(c?.specifications),
   }));

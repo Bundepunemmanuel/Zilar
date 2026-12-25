@@ -1,17 +1,17 @@
 :root {
-  --bg: #0F0D13;
-  --surface: #1A1620;
-  --surface-raised: #241F2C;
-  --border: #332C3D;
-  --text: #F5F3F7;
-  --text-muted: #A89FB3;
-  --accent: #9D7FE8;
-  --accent-strong: #7C5CD6;
-  --accent-text: #0F0D13;
+  --bg: #FFFFFF;
+  --surface: #F7F7F9;
+  --surface-raised: #EFEFF4;
+  --border: #E2E1E8;
+  --text: #111015;
+  --text-muted: #656170;
+  --accent: #7C5CD6;
+  --accent-strong: #6746C4;
+  --accent-text: #FFFFFF;
 
-  --green: #22C55E;
-  --yellow: #EAB308;
-  --red: #EF4444;
+  --green: #16A34A;
+  --yellow: #CA8A04;
+  --red: #DC2626;
 
   --radius: 14px;
   --font-display: 'Space Grotesk', sans-serif;
@@ -22,23 +22,25 @@
    user's own browser/OS text-size setting. Root font-size is never
    hardcoded, which is what makes that scaling actually work. */
 
-/* Light theme: every rule in this file reads these as var(--token), so this
-   override block is the only place that needs to change. Meter colors
-   (green/yellow/red) are deliberately NOT overridden — universal
-   traffic-light colors in both themes. */
-[data-theme="light"] {
-  --bg: #F7F5FA;
-  --surface: #FFFFFF;
-  --surface-raised: #F1EEF6;
-  --border: #DCD5E8;
-  --text: #1A1620;
-  --text-muted: #6B6475;
-  --accent: #7C5CD6;
-  --accent-strong: #6947C4;
-  --accent-text: #FFFFFF;
+/* Dark/Black theme: every rule in this file reads these as var(--token), so
+   this override block handles the toggle cleanly. */
+[data-theme="dark"] {
+  --bg: #0A090D;
+  --surface: #141219;
+  --surface-raised: #1D1A24;
+  --border: #2C2736;
+  --text: #F5F3F7;
+  --text-muted: #A89FB3;
+  --accent: #9D7FE8;
+  --accent-strong: #7C5CD6;
+  --accent-text: #0A090D;
+
+  --green: #22C55E;
+  --yellow: #EAB308;
+  --red: #EF4444;
 }
 
-[data-theme="light"] body {
+[data-theme="dark"] body {
   background: var(--bg);
 }
 
@@ -125,11 +127,11 @@ body {
    max-width, so there's nothing here that can cause a jump. */
 @media (min-width: 560px) {
   body {
-    background: #07060A;
+    background: #F3F2F7;
   }
 
-  [data-theme="light"] body {
-    background: #E8E3F0;
+  [data-theme="dark"] body {
+    background: #040406;
   }
 
   .layout {
@@ -140,15 +142,25 @@ body {
   .app {
     background: var(--bg);
     margin: 32px auto;
-    /* Content-driven, not viewport-driven — a short, wide panel reads as a
-       web app card; a tall, narrow one (the old calc(100dvh - 64px)) reads
-       as a phone mockup regardless of pixel width. A small floor just
-       stops a near-empty view (like the locked state) from collapsing to
-       an ungainly sliver — it is not a full-screen spacer. */
     min-height: 420px;
     border: 1px solid var(--border);
     border-radius: 24px;
-    box-shadow: 0 24px 70px rgba(0, 0, 0, 0.45);
+    box-shadow: 0 18px 50px rgba(17, 16, 21, 0.08);
+  }
+
+  [data-theme="dark"] .app {
+    box-shadow: 0 24px 70px rgba(0, 0, 0, 0.55);
+  }
+
+  /* Keep the input/picker views tightly proportioned on desktop while letting
+     #resultView expand across the full card width for multi-column listings. */
+  #scanView,
+  #loadingView,
+  #versionPickerView,
+  #wizardView,
+  #lockedView {
+    max-width: 680px;
+    margin: 0 auto;
   }
 
   .modal {
@@ -223,6 +235,7 @@ body {
   align-items: center;
   gap: 8px;
   min-width: 0;
+  max-width: 100%;
 }
 
 .theme-toggle {
@@ -248,7 +261,8 @@ body {
   padding: 9px 12px;
   border-radius: 999px;
   cursor: pointer;
-  max-width: 55%;
+  max-width: clamp(120px, 46vw, 260px);
+  min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -259,11 +273,11 @@ body {
 
 .headline {
   font-family: var(--font-display);
-  font-size: clamp(1.5rem, 6vw, 1.875rem);
-  line-height: 1.15;
+  font-size: clamp(1.625rem, 5vw, 2.25rem);
+  line-height: 1.12;
   font-weight: 700;
-  margin: 0 0 8px;
-  letter-spacing: -0.01em;
+  margin: 0 0 12px;
+  letter-spacing: -0.02em;
 }
 
 .subhead {
@@ -324,12 +338,13 @@ body {
   position: absolute;
   top: 10px;
   right: 10px;
-  background: rgba(15, 13, 19, 0.75);
-  color: var(--text);
+  background: rgba(15, 13, 19, 0.78);
+  color: #F5F3F7;
   border: none;
   border-radius: 999px;
   padding: 6px 12px;
   font-size: 0.75rem;
+  font-weight: 500;
   cursor: pointer;
 }
 
@@ -643,39 +658,88 @@ body {
   opacity: 0.5;
 }
 
-/* Intent selector: mode is a decision made BEFORE any field appears, so the
-   form that follows only ever shows what that mode actually needs. */
+/* Mode selector: always visible so switching modes is one click without hiding
+   the scan form underneath. Stacks on narrow screens, 2 columns on wider viewports. */
 .intent-selector {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: 1fr;
   gap: 10px;
-  margin-bottom: 8px;
+  margin-bottom: 14px;
+}
+
+@media (min-width: 520px) {
+  .intent-selector {
+    grid-template-columns: 1fr 1fr;
+  }
 }
 
 .intent-card {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 4px;
+  gap: 6px;
   width: 100%;
   text-align: left;
   background: var(--surface);
-  border: 1px solid var(--border);
+  border: 1.5px solid var(--border);
   border-radius: var(--radius);
-  padding: 16px 18px;
+  padding: 15px 16px;
   cursor: pointer;
   font-family: var(--font-body);
+  transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
 }
 
 .intent-card:hover {
   border-color: var(--accent);
 }
 
+.intent-card--active {
+  border-color: var(--accent);
+  background: rgba(124, 92, 214, 0.07);
+  box-shadow: 0 0 0 1px rgba(124, 92, 214, 0.18);
+}
+
+[data-theme="dark"] .intent-card--active {
+  background: rgba(157, 127, 232, 0.14);
+  box-shadow: 0 0 0 1px rgba(157, 127, 232, 0.28);
+}
+
+.intent-card-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
+.intent-card-icon {
+  flex-shrink: 0;
+  color: var(--text-muted);
+}
+
+.intent-card--active .intent-card-icon {
+  color: var(--accent);
+}
+
 .intent-card-title {
+  flex: 1;
   font-family: var(--font-display);
   font-weight: 700;
-  font-size: 1.0625rem;
+  font-size: 1rem;
   color: var(--text);
+}
+
+.intent-card-arrow {
+  flex-shrink: 0;
+  color: var(--text-muted);
+  opacity: 0.65;
+  transition: transform 0.15s ease, color 0.15s ease, opacity 0.15s ease;
+}
+
+.intent-card--active .intent-card-arrow,
+.intent-card:hover .intent-card-arrow {
+  color: var(--accent);
+  opacity: 1;
+  transform: translateX(2px);
 }
 
 .intent-card-desc {
@@ -686,12 +750,39 @@ body {
 
 .scan-form {
   position: relative;
-  padding-top: 8px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) + 2px);
+  padding: 18px;
+  transition: border-color 0.15s ease, background 0.15s ease;
 }
 
-.scan-form-change {
-  padding: 0 0 14px;
-  display: block;
+.scan-form .field-group input,
+.scan-form .field-group select,
+.scan-form .capture-btn--ghost {
+  background: var(--bg);
+}
+
+.scan-form--dragover {
+  border: 1.5px dashed var(--accent);
+  background: rgba(124, 92, 214, 0.06);
+}
+
+[data-theme="dark"] .scan-form--dragover {
+  background: rgba(157, 127, 232, 0.12);
+}
+
+.capture-hint {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  margin: -6px 0 14px;
+  text-align: center;
+}
+
+@media (hover: none) and (pointer: coarse) {
+  .capture-hint {
+    display: none;
+  }
 }
 
 /* Loading */
@@ -981,11 +1072,53 @@ body {
   font-family: var(--font-display);
   font-size: 1.1875rem;
   font-weight: 700;
-  margin: 0 0 20px;
+  margin: 0 0 4px;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
+}
+
+.result-product-actions {
+  margin: 0 0 18px;
+}
+
+.edit-product-form {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 12px;
+  margin: 0 0 18px;
+}
+
+.edit-product-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.edit-product-row input {
+  flex: 1 1 200px;
+  min-width: 0;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-family: var(--font-body);
+  font-size: 0.9375rem;
+  padding: 11px 12px;
+  border-radius: 10px;
+  min-height: 44px;
+}
+
+.edit-product-row input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.edit-product-row .secondary-btn {
+  min-height: 44px;
+  padding: 10px 14px;
 }
 
 .meter { margin-bottom: 18px; }
@@ -1079,12 +1212,14 @@ body {
 
 .price-compare-row {
   display: flex;
+  flex-wrap: wrap;
   gap: 10px;
   margin-bottom: 18px;
 }
 
 .price-compare-stat {
-  flex: 1;
+  flex: 1 1 135px;
+  min-width: 0;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -1151,14 +1286,29 @@ body {
 
 #sourcesList {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
+  grid-template-columns: 1fr;
+  gap: 12px;
 }
 
-/* An odd card out (3rd, 5th, ...) spans both columns alone on its own row,
-   rather than stretching to fill it or sitting centered beside a gap. */
-.source-row--solo {
-  grid-column: 1 / -1;
+@media (min-width: 381px) {
+  #sourcesList {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  /* An odd card out (3rd, 5th, ...) spans both columns in the 2-column layout. */
+  .source-row--solo {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (min-width: 860px) {
+  #sourcesList {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .source-row--solo {
+    grid-column: auto;
+  }
 }
 
 .source-row {

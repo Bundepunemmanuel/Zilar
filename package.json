@@ -11,7 +11,7 @@
     "lint": "node --check server.js api/identify.js api/scan.js api/log-price.js api/_lib/auth.js api/_lib/ipLimit.js api/_lib/sanitize.js api/_lib/scanHistory.js api/_lib/supabase.js script.js"
   },
   "dependencies": {
-    "@google/genai": "^1.0.0",
+    "@google/genai": "^2.4.0",
     "@supabase/supabase-js": "^2.45.0",
     "express": "^5.3.0"
   }

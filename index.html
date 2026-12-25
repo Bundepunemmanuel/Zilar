@@ -42,7 +42,7 @@
         <span class="wordmark">Zilar</span>
       </span>
       <div class="topbar-right">
-        <button class="theme-toggle" id="themeToggle" type="button" aria-label="Switch to light mode">
+        <button class="theme-toggle" id="themeToggle" type="button" aria-label="Switch to dark mode">
           <svg id="themeIconMoon" width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
           <svg id="themeIconSun" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" hidden><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
         </button>
@@ -84,26 +84,31 @@
       <p class="scan-retry-message" id="scanRetryMessage" hidden></p>
       <p class="inline-error" id="scanErrorMessage" hidden></p>
 
-      <!-- INTENT SELECTOR: mode is picked FIRST, before any field is shown,
-           so the form that follows only ever has what that mode needs. -->
-      <div class="intent-selector" id="intentSelector">
-        <button class="intent-card" id="intentCheckBtn" type="button">
-          <span class="intent-card-title">Check a price I was quoted</span>
-          <span class="intent-card-desc">Got an asking price? See if it's fair before you pay it.</span>
+      <!-- MODE SELECTOR: always visible so switching modes takes one tap without hiding the form -->
+      <div class="intent-selector" id="intentSelector" role="radiogroup" aria-label="Scan mode">
+        <button class="intent-card intent-card--active" id="intentCheckBtn" type="button" role="radio" aria-checked="true">
+          <span class="intent-card-header">
+            <svg class="intent-card-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.59 13.41 11 22l-9-9L11 2h9.59z"/><circle cx="7" cy="7" r="1.5" fill="currentColor" stroke="none"/></svg>
+            <span class="intent-card-title">Check a quoted price</span>
+            <svg class="intent-card-arrow" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18l6-6-6-6"/></svg>
+          </span>
+          <span class="intent-card-desc">Got an asking price? See if it's fair before you pay.</span>
         </button>
-        <button class="intent-card" id="intentBestBtn" type="button">
-          <span class="intent-card-title">Find the best price</span>
+        <button class="intent-card" id="intentBestBtn" type="button" role="radio" aria-checked="false">
+          <span class="intent-card-header">
+            <svg class="intent-card-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
+            <span class="intent-card-title">Find the best price</span>
+            <svg class="intent-card-arrow" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18l6-6-6-6"/></svg>
+          </span>
           <span class="intent-card-desc">No price yet? Search live listings for the cheapest one.</span>
         </button>
       </div>
 
-      <!-- SCAN FORM: revealed only after a mode is picked above -->
-      <div class="scan-form" id="scanForm" hidden>
-        <button class="text-link text-link--small scan-form-change" id="changeIntentBtn" type="button">← Change</button>
-
+      <!-- SCAN FORM: immediately ready with zero extra clicks -->
+      <div class="scan-form" id="scanForm">
         <div class="capture-row">
           <label class="capture-btn" for="photoInput">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
               <path d="M4 7h3l1.5-2h7L17 7h3a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1z"/>
               <circle cx="12" cy="13" r="3.5"/>
             </svg>
@@ -112,6 +117,7 @@
           <input type="file" id="photoInput" accept="image/*" hidden />
           <button class="capture-btn capture-btn--ghost" id="typeInsteadBtn" type="button">Type it instead</button>
         </div>
+        <p class="capture-hint">Tip: drag &amp; drop or paste (Ctrl/Cmd+V) a photo on desktop</p>
 
         <div id="photoPreviewWrap" class="photo-preview-wrap" hidden>
           <img id="photoPreview" alt="Selected item" />
@@ -194,8 +200,8 @@
     <!-- VERSION PICKER: only shown when identify.js found real ambiguity -->
     <section class="view" id="versionPickerView" hidden>
       <p class="step-label" id="versionStepLabel" hidden></p>
-      <h1 class="headline">Which version is this?</h1>
-      <p class="subhead">Zilar found more than one likely configuration — pick the one that matches.</p>
+      <h1 class="headline" id="versionPickerHeadline">Which version is this?</h1>
+      <p class="subhead" id="versionPickerSubhead">Zilar found more than one likely configuration — pick the one that matches.</p>
 
       <div class="version-list" id="versionList"></div>
 
@@ -224,6 +230,16 @@
     <section class="view" id="resultView" hidden>
       <img id="resultPhoto" class="result-photo" alt="" hidden />
       <p class="result-product" id="resultProduct"></p>
+      <div class="result-product-actions">
+        <button type="button" class="text-link text-link--small" id="editProductBtn">Wrong item? Edit name</button>
+      </div>
+      <form class="edit-product-form" id="editProductForm" hidden>
+        <div class="edit-product-row">
+          <input type="text" id="editProductInput" placeholder="Enter the exact product name" aria-label="Corrected product name" />
+          <button type="submit" class="secondary-btn" id="recheckProductBtn">Re-check</button>
+          <button type="button" class="text-link text-link--small" id="cancelEditProductBtn">Cancel</button>
+        </div>
+      </form>
       <p class="identification-confidence-note" id="identificationConfidenceNote" hidden></p>
       <p class="identification-caveat" id="identificationCaveatLine" hidden></p>
 
