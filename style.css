@@ -190,10 +190,6 @@ body {
    (140px, 160px, 110px) were silently being read as heights once the
    container became a COLUMN, because nothing had reset them. */
 @media (max-width: 380px) {
-  .capture-row {
-    flex-direction: column;
-  }
-
   .capture-btn {
     flex: 0 0 auto;
     width: 100%;
@@ -332,13 +328,19 @@ body {
 
 .capture-row {
   display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
+  flex-direction: column;
+  gap: 8px;
   margin-bottom: 16px;
 }
 
+.capture-alt-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
 .capture-btn {
-  flex: 1 1 140px;
+  flex: 1 1 auto;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -347,14 +349,14 @@ body {
   color: var(--bg);
   border: 1px solid var(--text);
   border-radius: var(--radius);
-  padding: 16px 12px;
+  padding: 14px 12px;
   font-family: var(--font-body);
   font-weight: 600;
   font-size: 0.9375rem;
   cursor: pointer;
   min-height: 48px;
-  max-height: 56px;
-  transition: opacity 0.15s ease;
+  max-height: 54px;
+  transition: opacity 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
 }
 
 .capture-btn:hover {
@@ -362,14 +364,57 @@ body {
 }
 
 .capture-btn--ghost {
-  background: transparent;
+  background-color: transparent;
   color: var(--text);
   border: 1px solid var(--border);
+  font-size: 0.875rem;
 }
 
 .capture-btn--ghost:hover {
   opacity: 1;
   border-color: var(--text-muted);
+}
+
+.capture-btn--active {
+  border-color: var(--text);
+  background-color: var(--surface-raised);
+}
+
+.link-input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.link-input-wrap input {
+  padding-right: 40px;
+}
+
+.link-clear-btn {
+  position: absolute;
+  right: 8px;
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 999px;
+  background: var(--surface-raised);
+  color: var(--text-muted);
+  cursor: pointer;
+  font-size: 0.78rem;
+}
+
+.link-clear-btn:hover {
+  color: var(--text);
+}
+
+.field-hint {
+  margin: 6px 0 0;
+  font-size: 0.75rem;
+  line-height: 1.4;
+  color: var(--text-muted);
 }
 
 .photo-preview-wrap {

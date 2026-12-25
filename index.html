@@ -137,7 +137,7 @@
       <!-- SCAN FORM: immediately ready with zero extra clicks -->
       <div class="scan-form" id="scanForm">
         <div class="capture-row">
-          <label class="capture-btn" for="photoInput">
+          <label class="capture-btn capture-btn--photo" for="photoInput">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
               <path d="M4 7h3l1.5-2h7L17 7h3a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1z"/>
               <circle cx="12" cy="13" r="3.5"/>
@@ -145,7 +145,16 @@
             Take a photo
           </label>
           <input type="file" id="photoInput" accept="image/*" hidden />
-          <button class="capture-btn capture-btn--ghost" id="typeInsteadBtn" type="button">Type it instead</button>
+          <div class="capture-alt-row">
+            <button class="capture-btn capture-btn--ghost" id="typeInsteadBtn" type="button">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M4 7V4h16v3M9 20h6M12 4v16"/></svg>
+              Type it
+            </button>
+            <button class="capture-btn capture-btn--ghost" id="pasteLinkBtn" type="button">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+              Paste link
+            </button>
+          </div>
         </div>
         <p class="capture-hint">Tip: drag &amp; drop or paste (Ctrl/Cmd+V) a photo on desktop</p>
 
@@ -157,6 +166,15 @@
         <div id="textDescWrap" class="field-group" hidden>
           <label for="textDesc">What are you buying?</label>
           <input type="text" id="textDesc" placeholder="e.g. Nike Air Force 1, white, size 9" />
+        </div>
+
+        <div id="productLinkWrap" class="field-group" hidden>
+          <label for="productUrlInput">Product link</label>
+          <div class="link-input-wrap">
+            <input type="url" id="productUrlInput" placeholder="https://www.amazon.com/... or any store link" inputmode="url" />
+            <button type="button" class="link-clear-btn" id="clearProductUrlBtn" aria-label="Clear link" hidden>✕</button>
+          </div>
+          <p class="field-hint">Works with Amazon, eBay, AliExpress, Jiji, Jumia, Shopify &amp; more. Leave price blank to auto-read it when available.</p>
         </div>
 
         <div class="price-row">

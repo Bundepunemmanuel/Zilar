@@ -1,6 +1,7 @@
 import { GoogleGenAI } from '@google/genai';
 import { hashIp, getModeCount, recordEvent } from './_lib/ipLimit.js';
 import { sanitizeShortText, sanitizeVersionCandidates, UNCERTAINTY_REASONS } from './_lib/sanitize.js';
+import { fetchProductLinkDetails } from './_lib/fetchProductLink.js';
 import {
   IDENTIFY_PROMPT_VERSION,
   computeDHashFromBase64,
@@ -152,12 +153,15 @@ export default async function handler(req, res) {
       return res.status(429).json({ error: 'Too many identification attempts right now. Try again in a bit.' });
     }
 
-    const { imageBase64, mimeType, textDescription } = req.body || {};
+    const { imageBase64, mimeType, textDescription, productUrl } = req.body || {};
 
-    if (!imageBase64 && (!textDescription || !textDescription.trim())) {
-      return res.status(400).json({ error: "Add a photo, or describe what you're buying." });
+    const trimmedText = typeof textDescription === 'string' ? textDescription.trim() : '';
+    const trimmedUrl = typeof productUrl === 'string' ? productUrl.trim() : '';
+
+    if (!imageBase64 && !trimmedText && !trimmedUrl) {
+      return res.status(400).json({ error: "Add a photo, paste a product link, or describe what you're buying." });
     }
-    if (textDescription && textDescription.trim().length < 3) {
+    if (!imageBase64 && !trimmedUrl && trimmedText.length < 3) {
       return res.status(400).json({
         error: 'Add a few more details, such as the brand, model, condition, or size, so Zilar can identify it.',
       });
@@ -172,12 +176,40 @@ export default async function handler(req, res) {
       }
     }
 
-    const hasImage = Boolean(imageBase64 && mimeType);
-    const hasTextDescription = Boolean(textDescription && textDescription.trim());
+    let linkDetails = null;
+    if (trimmedUrl) {
+      linkDetails = await fetchProductLinkDetails(trimmedUrl);
+      if (!linkDetails.ok) {
+        return res.status(linkDetails.invalidUrl ? 400 : 422).json({
+          error: linkDetails.error || 'Could not read that product link. Try pasting the product name or taking a photo.',
+        });
+      }
+    }
 
-    // Cache strictly pure-photo identifications (no user-supplied text description)
+    const effectiveDescriptionParts = [];
+    if (linkDetails) {
+      const labelTitle = linkDetails.title || linkDetails.urlSlugHint || '';
+      if (labelTitle) effectiveDescriptionParts.push(`Product page title: ${labelTitle}`);
+      if (linkDetails.brand) effectiveDescriptionParts.push(`Listed brand: ${linkDetails.brand}`);
+      if (linkDetails.condition) effectiveDescriptionParts.push(`Listed condition: ${linkDetails.condition}`);
+      if (linkDetails.description) effectiveDescriptionParts.push(`Listing summary: ${linkDetails.description}`);
+      if (!linkDetails.title && linkDetails.urlSlugHint) {
+        effectiveDescriptionParts.push(`Store URL keywords: ${linkDetails.urlSlugHint}`);
+      }
+    }
+    if (trimmedText) {
+      effectiveDescriptionParts.push(trimmedText);
+    }
+    const effectiveDescription = effectiveDescriptionParts.length
+      ? sanitizeShortText(effectiveDescriptionParts.join(' | '), 700)
+      : '';
+
+    const hasImage = Boolean(imageBase64 && mimeType);
+    const hasTextOrLink = Boolean(trimmedText || linkDetails);
+
+    // Cache strictly pure-photo identifications (no user-supplied text or link)
     // so custom notes/conditions never get overridden or written into shared cache.
-    const photoDHash = hasImage && !hasTextDescription ? await computeDHashFromBase64(imageBase64) : null;
+    const photoDHash = hasImage && !hasTextOrLink ? await computeDHashFromBase64(imageBase64) : null;
     if (photoDHash) {
       const cached = await findCachedIdentification(photoDHash, IDENTIFY_PROMPT_VERSION);
       if (cached?.identification) {
@@ -201,7 +233,7 @@ export default async function handler(req, res) {
     // ---- Pass 1: Fast identification with gemini-3.5-flash-lite ----
     const pass1Interaction = await ai.interactions.create({
       model: 'gemini-3.5-flash-lite',
-      input: buildInput(buildPass1Prompt(textDescription)),
+      input: buildInput(buildPass1Prompt(effectiveDescription)),
       generation_config: { thinking_level: 'high' },
       response_format: { type: 'text', mime_type: 'application/json' },
       store: false,
@@ -224,6 +256,8 @@ export default async function handler(req, res) {
     const pass1NoMark = NO_MARK_PATTERN.test(idData.visual_observation || '');
     const needsEscalation =
       sanitizeVersionCandidates(idData.version_candidates).length === 0 ||
+      (Boolean(linkDetails && !linkDetails.title && linkDetails.urlSlugHint) &&
+        idData.identification_confidence !== 'confirmed') ||
       (hasImage &&
         (Boolean(idData.is_screenshot_or_overlay) ||
           !pass1BrandPrinted ||
@@ -232,7 +266,7 @@ export default async function handler(req, res) {
 
     if (needsEscalation) {
       const pass2Prompt = buildPass2HeliumPrompt({
-        textDescription,
+        textDescription: effectiveDescription,
         pass1Data: idData,
       });
 
@@ -319,6 +353,17 @@ export default async function handler(req, res) {
           ? sanitizeShortText(idData.identification_confidence_note, 300)
           : null,
       version_candidates: versionCandidates,
+      ...(linkDetails
+        ? {
+            extracted_from_link: {
+              title: linkDetails.title || linkDetails.urlSlugHint || null,
+              price: linkDetails.price ?? null,
+              currency: linkDetails.currency || null,
+              condition: linkDetails.condition || null,
+              host: linkDetails.host || null,
+            },
+          }
+        : {}),
     };
 
     if (photoDHash) {

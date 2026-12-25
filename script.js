@@ -34,8 +34,12 @@ const els = {
   photoPreview: document.getElementById('photoPreview'),
   clearPhotoBtn: document.getElementById('clearPhotoBtn'),
   typeInsteadBtn: document.getElementById('typeInsteadBtn'),
+  pasteLinkBtn: document.getElementById('pasteLinkBtn'),
   textDescWrap: document.getElementById('textDescWrap'),
   textDesc: document.getElementById('textDesc'),
+  productLinkWrap: document.getElementById('productLinkWrap'),
+  productUrlInput: document.getElementById('productUrlInput'),
+  clearProductUrlBtn: document.getElementById('clearProductUrlBtn'),
   askingPrice: document.getElementById('askingPrice'),
   askingPriceSymbol: document.getElementById('askingPriceSymbol'),
   currencySelect: document.getElementById('currencySelect'),
@@ -711,6 +715,8 @@ async function handleImageFile(file) {
   els.photoPreview.src = `data:${resized.mimeType};base64,${resized.base64}`;
   els.photoPreviewWrap.hidden = false;
   els.textDescWrap.hidden = true;
+  if (els.productLinkWrap) els.productLinkWrap.hidden = true;
+  syncInputModeButtons();
 }
 
 els.photoInput.addEventListener('change', async (e) => {
@@ -761,9 +767,65 @@ els.clearPhotoBtn.addEventListener('click', () => {
   els.photoPreviewWrap.hidden = true;
 });
 
+function syncInputModeButtons() {
+  if (els.typeInsteadBtn) {
+    els.typeInsteadBtn.classList.toggle('capture-btn--active', Boolean(els.textDescWrap && !els.textDescWrap.hidden));
+  }
+  if (els.pasteLinkBtn) {
+    els.pasteLinkBtn.classList.toggle('capture-btn--active', Boolean(els.productLinkWrap && !els.productLinkWrap.hidden));
+  }
+}
+
+function syncClearLinkBtn() {
+  if (els.clearProductUrlBtn && els.productUrlInput) {
+    els.clearProductUrlBtn.hidden = !els.productUrlInput.value.trim();
+  }
+}
+
 els.typeInsteadBtn.addEventListener('click', () => {
-  els.textDescWrap.hidden = !els.textDescWrap.hidden;
+  const showText = els.textDescWrap.hidden;
+  els.textDescWrap.hidden = !showText;
+  if (showText) {
+    if (els.productLinkWrap) els.productLinkWrap.hidden = true;
+    els.textDesc.focus();
+  }
+  syncInputModeButtons();
 });
+
+if (els.pasteLinkBtn && els.productLinkWrap && els.productUrlInput) {
+  els.pasteLinkBtn.addEventListener('click', () => {
+    const showLink = els.productLinkWrap.hidden;
+    els.productLinkWrap.hidden = !showLink;
+    if (showLink) {
+      els.textDescWrap.hidden = true;
+      els.productUrlInput.focus();
+    }
+    syncInputModeButtons();
+  });
+
+  els.productUrlInput.addEventListener('input', syncClearLinkBtn);
+}
+
+if (els.clearProductUrlBtn && els.productUrlInput) {
+  els.clearProductUrlBtn.addEventListener('click', () => {
+    els.productUrlInput.value = '';
+    syncClearLinkBtn();
+    els.productUrlInput.focus();
+  });
+}
+
+function looksLikeHttpUrl(val) {
+  return typeof val === 'string' && /^https?:\/\/\S+/i.test(val.trim());
+}
+
+function getEffectiveInputs() {
+  const rawDesc = els.textDesc.value.trim();
+  const rawUrl = els.productUrlInput ? els.productUrlInput.value.trim() : '';
+  if (!rawUrl && looksLikeHttpUrl(rawDesc)) {
+    return { productUrl: rawDesc, textDescription: '' };
+  }
+  return { productUrl: rawUrl, textDescription: rawDesc };
+}
 
 function resizeImageToBase64(file, maxDimension) {
   return new Promise((resolve, reject) => {
@@ -795,9 +857,13 @@ function resizeImageToBase64(file, maxDimension) {
 
 function validateBeforeSubmit(mode) {
   const askingPriceRaw = els.askingPrice.value.trim();
-  const textDescription = els.textDesc.value.trim();
+  const { productUrl, textDescription } = getEffectiveInputs();
 
-  if (mode === 'check') {
+  if (productUrl && !looksLikeHttpUrl(productUrl)) {
+    return 'Enter a valid product link starting with https:// or http://.';
+  }
+
+  if (mode === 'check' && (!productUrl || askingPriceRaw !== '')) {
     if (!askingPriceRaw) {
       return 'Enter the price the seller is asking.';
     }
@@ -813,10 +879,10 @@ function validateBeforeSubmit(mode) {
     }
   }
 
-  if (!state.photoBase64 && !textDescription) {
-    return "Add a photo, or describe what you're buying.";
+  if (!state.photoBase64 && !textDescription && !productUrl) {
+    return "Add a photo, paste a product link, or describe what you're buying.";
   }
-  if (!state.photoBase64 && textDescription.length < 3) {
+  if (!state.photoBase64 && !productUrl && textDescription.length < 3) {
     return 'Add a few more details, such as the brand, model, condition, or size, so Zilar can identify it.';
   }
 
@@ -845,22 +911,33 @@ async function startScan(mode) {
   }
   clearInlineError(els.scanErrorMessage);
 
+  const { productUrl, textDescription } = getEffectiveInputs();
+  const askingPriceRaw = els.askingPrice.value.trim();
+
   state.pendingMode = mode;
   state.pendingCondition = state.selectedCondition || 'new';
-  state.pendingAskingPrice = mode === 'check' ? parseFloat(els.askingPrice.value) : null;
+  state.pendingAskingPrice = mode === 'check' && askingPriceRaw ? parseFloat(askingPriceRaw) : null;
   state.pendingCurrency = els.currencySelect.value;
-  const textDescription = els.textDesc.value.trim();
 
   els.scanRetryMessage.hidden = true;
 
-  track('scan_started', { mode });
+  track('scan_started', { mode, hasLink: Boolean(productUrl) });
   announce('Identifying the item. Please wait.');
   showView(els.loadingView);
 
   // Personalize with the actual item when we have a name for it (text mode);
   // a photo-only submission has no name yet until Zilar identifies it, so
   // that case keeps the generic line rather than showing nothing useful.
-  const itemLabel = textDescription ? `"${textDescription}"` : 'this item';
+  let itemLabel = 'this item';
+  if (textDescription) {
+    itemLabel = `"${textDescription}"`;
+  } else if (productUrl) {
+    try {
+      itemLabel = `listing from ${new URL(productUrl).hostname.replace(/^www\./, '')}`;
+    } catch {
+      itemLabel = 'this product link';
+    }
+  }
   els.loadingText.textContent = `Identifying ${itemLabel}…`;
 
   els.submitScanBtn.disabled = true;
@@ -873,11 +950,50 @@ async function startScan(mode) {
         imageBase64: state.photoBase64,
         mimeType: state.photoMimeType,
         textDescription: textDescription || undefined,
+        productUrl: productUrl || undefined,
       }),
     });
 
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'Something went wrong');
+
+    const linkMeta = data.extracted_from_link;
+    if (linkMeta) {
+      if (
+        (linkMeta.condition === 'used' || linkMeta.condition === 'refurbished') &&
+        state.selectedCondition === 'new'
+      ) {
+        state.pendingCondition = linkMeta.condition;
+        selectCondition(linkMeta.condition);
+      }
+
+      if (state.pendingMode === 'check' && state.pendingAskingPrice == null) {
+        if (typeof linkMeta.price === 'number' && Number.isFinite(linkMeta.price) && linkMeta.price > 0) {
+          state.pendingAskingPrice = linkMeta.price;
+          els.askingPrice.value = String(linkMeta.price);
+          if (linkMeta.currency && ensureCurrencyOption(linkMeta.currency)) {
+            state.pendingCurrency = els.currencySelect.value;
+          }
+        } else {
+          // Link blocked or didn't expose a listing price — prefill the item name and ask for the price cleanly.
+          const resolvedName = [data.brand, data.product_name].filter(Boolean).join(' ').trim();
+          if (resolvedName) {
+            els.textDesc.value = resolvedName;
+            els.textDescWrap.hidden = false;
+            if (els.productLinkWrap) els.productLinkWrap.hidden = true;
+            syncInputModeButtons();
+          }
+          els.submitScanBtn.disabled = false;
+          showView(els.scanView);
+          showInlineError(
+            els.scanErrorMessage,
+            `Found "${resolvedName || 'this item'}" from that link — enter the seller's asking price to check it.`
+          );
+          els.askingPrice.focus();
+          return;
+        }
+      }
+    }
 
     state.identification = data;
     proceedAfterIdentify();
@@ -1966,6 +2082,10 @@ els.checkAnotherBtn.addEventListener('click', () => {
   els.photoPreviewWrap.hidden = true;
   els.textDescWrap.hidden = true;
   els.textDesc.value = '';
+  if (els.productLinkWrap) els.productLinkWrap.hidden = true;
+  if (els.productUrlInput) els.productUrlInput.value = '';
+  syncClearLinkBtn();
+  syncInputModeButtons();
   els.askingPrice.value = '';
   els.savePriceBtn.textContent = 'Save';
   els.savePriceBtn.disabled = false;
