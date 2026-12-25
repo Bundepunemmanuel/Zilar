@@ -150,8 +150,26 @@ const els = {
   emailConfirmSecondaryBtn: document.getElementById('emailConfirmSecondaryBtn'),
   emailConfirmHomeBtn: document.getElementById('emailConfirmHomeBtn'),
 
-  dashboardView: document.getElementById('dashboardView'),
-  dashboardCloseBtn: document.getElementById('dashboardCloseBtn'),
+  workspaceTabs: document.getElementById('workspaceTabs'),
+  tabScannerBtn: document.getElementById('tabScannerBtn'),
+  tabHistoryBtn: document.getElementById('tabHistoryBtn'),
+  tabSubmittedBtn: document.getElementById('tabSubmittedBtn'),
+  tabSettingsBtn: document.getElementById('tabSettingsBtn'),
+
+  historyView: document.getElementById('historyView'),
+  submittedView: document.getElementById('submittedView'),
+  submittedLoading: document.getElementById('submittedLoading'),
+  settingsView: document.getElementById('settingsView'),
+  settingsSignedInBlock: document.getElementById('settingsSignedInBlock'),
+  settingsSignedOutBlock: document.getElementById('settingsSignedOutBlock'),
+  settingsChangePasswordBtn: document.getElementById('settingsChangePasswordBtn'),
+  settingsSignInBtn: document.getElementById('settingsSignInBtn'),
+  settingsSignUpBtn: document.getElementById('settingsSignUpBtn'),
+  settingsLocationValue: document.getElementById('settingsLocationValue'),
+  settingsLocationBtn: document.getElementById('settingsLocationBtn'),
+  settingsThemeValue: document.getElementById('settingsThemeValue'),
+  settingsThemeBtn: document.getElementById('settingsThemeBtn'),
+
   signOutBtn: document.getElementById('signOutBtn'),
   dashboardListPanel: document.getElementById('dashboardListPanel'),
   dashboardAccountEmail: document.getElementById('dashboardAccountEmail'),
@@ -204,6 +222,26 @@ function clearInlineError(el) {
   el.textContent = '';
 }
 
+function syncActiveWorkspaceTab(view) {
+  let active = 'scanner';
+  if (view === els.historyView) active = 'history';
+  else if (view === els.submittedView) active = 'submitted';
+  else if (view === els.settingsView) active = 'settings';
+
+  const tabMap = [
+    [els.tabScannerBtn, 'scanner'],
+    [els.tabHistoryBtn, 'history'],
+    [els.tabSubmittedBtn, 'submitted'],
+    [els.tabSettingsBtn, 'settings'],
+  ];
+  tabMap.forEach(([btn, key]) => {
+    if (!btn) return;
+    const isActive = key === active;
+    btn.classList.toggle('workspace-tab--active', isActive);
+    btn.setAttribute('aria-selected', String(isActive));
+  });
+}
+
 function showView(view) {
   [
     els.scanView,
@@ -213,10 +251,13 @@ function showView(view) {
     els.resultView,
     els.lockedView,
     els.emailConfirmView,
-    els.dashboardView,
+    els.historyView,
+    els.submittedView,
+    els.settingsView,
   ].forEach((v) => {
     if (v) v.hidden = v !== view;
   });
+  syncActiveWorkspaceTab(view);
 }
 
 // ---------- Scan status (real, server-side — not localStorage) ----------
@@ -404,6 +445,9 @@ function ensureCurrencyOption(code) {
 function applyLocation(loc) {
   state.location = loc;
   els.locationChip.textContent = `${loc.city || loc.country || 'Set location'} · change`;
+  if (els.settingsLocationValue) {
+    els.settingsLocationValue.textContent = [loc.city, loc.country].filter(Boolean).join(', ') || 'Not set';
+  }
   if (loc.currency) {
     ensureCurrencyOption(loc.currency);
   }
@@ -1686,11 +1730,13 @@ function applyTheme(theme) {
     els.themeIconMoon.hidden = true;
     els.themeIconSun.hidden = false;
     els.themeToggle.setAttribute('aria-label', 'Switch to light mode');
+    if (els.settingsThemeValue) els.settingsThemeValue.textContent = 'Dark';
   } else {
     document.documentElement.removeAttribute('data-theme');
     els.themeIconMoon.hidden = false;
     els.themeIconSun.hidden = true;
     els.themeToggle.setAttribute('aria-label', 'Switch to dark mode');
+    if (els.settingsThemeValue) els.settingsThemeValue.textContent = 'Light';
   }
 }
 
@@ -1924,28 +1970,31 @@ function showEmailConfirmed(email) {
 }
 
 function updateAccountButton(session) {
-  if (!supabaseClient || !els.accountBtn) return;
-  els.accountBtn.hidden = false;
-  if (session?.user) {
-    els.accountBtn.classList.add('account-btn--signed-in');
-    els.accountBtn.setAttribute('aria-label', 'Open dashboard');
-    els.accountBtn.title = session.user.email ? `Open dashboard (${session.user.email})` : 'Open dashboard';
-    if (els.accountBtnIcon) els.accountBtnIcon.hidden = false;
-    if (els.accountBtnLabel) {
-      els.accountBtnLabel.textContent = 'Dashboard';
-    } else {
-      els.accountBtn.textContent = 'Dashboard';
+  if (!supabaseClient) return;
+  const signedIn = Boolean(session?.user);
+
+  if (els.workspaceTabs) els.workspaceTabs.hidden = !signedIn;
+  if (els.settingsSignedInBlock) els.settingsSignedInBlock.hidden = !signedIn;
+  if (els.settingsSignedOutBlock) els.settingsSignedOutBlock.hidden = signedIn;
+
+  if (els.accountBtn) {
+    // When signed in, navigation lives in the unified workspace tabs below the header.
+    els.accountBtn.hidden = signedIn;
+    if (!signedIn) {
+      els.accountBtn.classList.remove('account-btn--signed-in');
+      els.accountBtn.setAttribute('aria-label', 'Sign in');
+      els.accountBtn.removeAttribute('title');
+      if (els.accountBtnIcon) els.accountBtnIcon.hidden = true;
+      if (els.accountBtnLabel) {
+        els.accountBtnLabel.textContent = 'Sign in';
+      } else {
+        els.accountBtn.textContent = 'Sign in';
+      }
     }
-  } else {
-    els.accountBtn.classList.remove('account-btn--signed-in');
-    els.accountBtn.setAttribute('aria-label', 'Sign in');
-    els.accountBtn.removeAttribute('title');
-    if (els.accountBtnIcon) els.accountBtnIcon.hidden = true;
-    if (els.accountBtnLabel) {
-      els.accountBtnLabel.textContent = 'Sign in';
-    } else {
-      els.accountBtn.textContent = 'Sign in';
-    }
+  }
+
+  if (els.dashboardAccountEmail) {
+    els.dashboardAccountEmail.textContent = signedIn ? session.user.email || 'Account' : '';
   }
 }
 
@@ -2158,11 +2207,8 @@ function openDashboardItem(scan) {
   }
 }
 
-async function openDashboard() {
+async function loadDashboardData() {
   if (!supabaseClient) return;
-  showView(els.dashboardView);
-  els.dashboardListPanel.hidden = false;
-  els.dashboardItemPanel.hidden = true;
   els.dashboardHistoryList.innerHTML = '';
   els.dashboardLocationBreakdown.innerHTML = '';
   els.dashboardEmptyState.hidden = true;
@@ -2173,6 +2219,7 @@ async function openDashboard() {
     els.dashboardSearchInput.hidden = true;
   }
   if (els.dashboardLoading) els.dashboardLoading.hidden = false;
+  if (els.submittedLoading) els.submittedLoading.hidden = false;
   if (els.dashboardStatScans) els.dashboardStatScans.textContent = '—';
   if (els.dashboardStatSubmitted) els.dashboardStatSubmitted.textContent = '—';
   if (els.dashboardStatLocations) els.dashboardStatLocations.textContent = '—';
@@ -2180,13 +2227,11 @@ async function openDashboard() {
   try {
     const { data: sessionData } = await supabaseClient.auth.getSession();
     const email = sessionData?.session?.user?.email;
-    if (els.dashboardAccountEmail) {
-      els.dashboardAccountEmail.textContent = email
-        ? `Signed in as ${email}`
-        : "Past checks and prices you've shared across devices.";
+    if (els.dashboardAccountEmail && email) {
+      els.dashboardAccountEmail.textContent = email;
     }
   } catch {
-    // Keep default subtitle
+    // Keep existing email display
   }
 
   // No explicit .eq('user_id', ...) needed on either query — RLS restricts
@@ -2206,6 +2251,7 @@ async function openDashboard() {
   ]);
 
   if (els.dashboardLoading) els.dashboardLoading.hidden = true;
+  if (els.submittedLoading) els.submittedLoading.hidden = true;
 
   if (scansResult.status === 'fulfilled' && !scansResult.value.error) {
     cachedDashboardScans = scansResult.value.data || [];
@@ -2233,6 +2279,24 @@ async function openDashboard() {
       els.dashboardSubmittedEmptyState.hidden = false;
     }
   }
+}
+
+async function openDashboard() {
+  if (!supabaseClient) return;
+  showView(els.historyView);
+  els.dashboardListPanel.hidden = false;
+  els.dashboardItemPanel.hidden = true;
+  await loadDashboardData();
+}
+
+async function openSubmittedTab() {
+  if (!supabaseClient) return;
+  showView(els.submittedView);
+  await loadDashboardData();
+}
+
+function openSettingsTab() {
+  showView(els.settingsView);
 }
 
 // ---------- Wiring ----------
@@ -2410,15 +2474,42 @@ function wireAccountAndDashboard() {
     els.authSubmitBtn.addEventListener('click', handleAuthSubmit);
   }
 
+  if (els.tabScannerBtn) {
+    els.tabScannerBtn.addEventListener('click', async () => {
+      await refreshScanStatus();
+      showView(hasScansLeft() ? els.scanView : els.lockedView);
+    });
+  }
+  if (els.tabHistoryBtn) {
+    els.tabHistoryBtn.addEventListener('click', openDashboard);
+  }
+  if (els.tabSubmittedBtn) {
+    els.tabSubmittedBtn.addEventListener('click', openSubmittedTab);
+  }
+  if (els.tabSettingsBtn) {
+    els.tabSettingsBtn.addEventListener('click', openSettingsTab);
+  }
+
+  if (els.settingsSignInBtn) {
+    els.settingsSignInBtn.addEventListener('click', () => openAuthModal('login'));
+  }
+  if (els.settingsSignUpBtn) {
+    els.settingsSignUpBtn.addEventListener('click', () => openAuthModal('signup'));
+  }
+  if (els.settingsChangePasswordBtn) {
+    els.settingsChangePasswordBtn.addEventListener('click', () => openAuthModal('recovery'));
+  }
+  if (els.settingsLocationBtn) {
+    els.settingsLocationBtn.addEventListener('click', () => els.locationChip.click());
+  }
+  if (els.settingsThemeBtn) {
+    els.settingsThemeBtn.addEventListener('click', () => els.themeToggle.click());
+  }
+
   els.signOutBtn.addEventListener('click', async () => {
     await supabaseClient.auth.signOut();
     cachedDashboardScans = [];
     track('signed_out');
-    await refreshScanStatus();
-    showView(hasScansLeft() ? els.scanView : els.lockedView);
-  });
-
-  els.dashboardCloseBtn.addEventListener('click', async () => {
     await refreshScanStatus();
     showView(hasScansLeft() ? els.scanView : els.lockedView);
   });

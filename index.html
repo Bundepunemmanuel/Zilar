@@ -54,6 +54,14 @@
       </div>
     </header>
 
+    <!-- UNIFIED WORKSPACE TABS: shown when signed in so scanner + dashboard live together -->
+    <nav class="workspace-tabs" id="workspaceTabs" aria-label="Workspace" hidden>
+      <button class="workspace-tab workspace-tab--active" id="tabScannerBtn" type="button" data-tab="scanner" aria-selected="true">Scanner</button>
+      <button class="workspace-tab" id="tabHistoryBtn" type="button" data-tab="history" aria-selected="false">History</button>
+      <button class="workspace-tab" id="tabSubmittedBtn" type="button" data-tab="submitted" aria-selected="false">Submitted</button>
+      <button class="workspace-tab" id="tabSettingsBtn" type="button" data-tab="settings" aria-selected="false">Settings</button>
+    </nav>
+
     <!-- Screen-reader-only status announcer: updated at loading/result/error transitions -->
     <p id="srStatus" class="sr-only" role="status" aria-live="polite"></p>
 
@@ -344,16 +352,11 @@
       </div>
     </section>
 
-    <!-- DASHBOARD: unlocked when signed in with Supabase Auth -->
-    <section class="view" id="dashboardView" hidden>
-      <div class="dashboard-topbar">
-        <button class="text-link text-link--small" id="dashboardCloseBtn" type="button">&larr; Back to scanner</button>
-        <button class="text-link text-link--small" id="signOutBtn" type="button">Sign out</button>
-      </div>
-
+    <!-- HISTORY TAB -->
+    <section class="view" id="historyView" hidden>
       <div id="dashboardListPanel">
-        <h1 class="headline">Your activity</h1>
-        <p class="subhead" id="dashboardAccountEmail">Past checks and prices you've shared across devices.</p>
+        <h1 class="headline">Scan history</h1>
+        <p class="subhead" id="historySubhead">Past price checks saved to your account.</p>
 
         <div class="dashboard-stats" id="dashboardStats">
           <div class="dashboard-stat-card">
@@ -374,7 +377,7 @@
 
         <div class="dashboard-section">
           <div class="dashboard-section-header">
-            <h2 class="dashboard-section-title">Scan history</h2>
+            <h2 class="dashboard-section-title">Saved items</h2>
             <input
               type="search"
               id="dashboardSearchInput"
@@ -388,16 +391,10 @@
           <p class="dashboard-empty-state" id="dashboardEmptyState" hidden>No scans saved yet. Check an item while signed in to see it here.</p>
           <div class="dashboard-history-list" id="dashboardHistoryList"></div>
         </div>
-
-        <div class="dashboard-section" id="dashboardSubmittedSection">
-          <h2 class="dashboard-section-title">Your submitted prices</h2>
-          <p class="dashboard-empty-state" id="dashboardSubmittedEmptyState" hidden>You haven't submitted any prices paid yet.</p>
-          <div class="dashboard-submitted-list" id="dashboardSubmittedList"></div>
-        </div>
       </div>
 
       <div class="dashboard-item-panel" id="dashboardItemPanel" hidden>
-        <button class="text-link text-link--small dashboard-item-back" id="dashboardItemBackBtn" type="button">&larr; Back to list</button>
+        <button class="text-link text-link--small dashboard-item-back" id="dashboardItemBackBtn" type="button">&larr; Back to history</button>
         <img id="dashboardItemPhoto" class="result-photo" alt="Saved scan photo" hidden />
         <h2 class="dashboard-item-product" id="dashboardItemProduct"></h2>
         <p class="dashboard-item-meta" id="dashboardItemMeta"></p>
@@ -415,6 +412,64 @@
         <div class="sources" id="dashboardItemListingsSection" hidden>
           <p class="sources-label">Listings found during that scan</p>
           <div class="dashboard-item-listings-list" id="dashboardItemListingsList"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SUBMITTED PRICES TAB -->
+    <section class="view" id="submittedView" hidden>
+      <h1 class="headline">Submitted prices</h1>
+      <p class="subhead">Prices you actually paid, helping improve estimates in your area.</p>
+      <p class="dashboard-loading" id="submittedLoading" hidden>Loading your submitted prices…</p>
+      <div class="dashboard-section" id="dashboardSubmittedSection">
+        <p class="dashboard-empty-state" id="dashboardSubmittedEmptyState" hidden>You haven't submitted any prices paid yet.</p>
+        <div class="dashboard-submitted-list" id="dashboardSubmittedList"></div>
+      </div>
+    </section>
+
+    <!-- SETTINGS TAB -->
+    <section class="view" id="settingsView" hidden>
+      <h1 class="headline">Settings</h1>
+      <p class="subhead">Manage your account and preferences.</p>
+
+      <div class="settings-card">
+        <h2 class="settings-card-title">Account</h2>
+        <div id="settingsSignedInBlock" hidden>
+          <div class="settings-row">
+            <div class="settings-row-info">
+              <span class="settings-row-label">Signed in as</span>
+              <span class="settings-row-value" id="dashboardAccountEmail"></span>
+            </div>
+          </div>
+          <div class="settings-actions">
+            <button class="secondary-btn" id="settingsChangePasswordBtn" type="button">Change password</button>
+            <button class="secondary-btn settings-signout-btn" id="signOutBtn" type="button">Sign out</button>
+          </div>
+        </div>
+        <div id="settingsSignedOutBlock">
+          <p class="settings-row-label">Sign in or create an account to save your scans and submitted prices across devices.</p>
+          <div class="settings-actions">
+            <button class="primary-btn" id="settingsSignInBtn" type="button">Sign in</button>
+            <button class="secondary-btn" id="settingsSignUpBtn" type="button">Create account</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="settings-card">
+        <h2 class="settings-card-title">Preferences</h2>
+        <div class="settings-row">
+          <div class="settings-row-info">
+            <span class="settings-row-label">Location</span>
+            <span class="settings-row-value" id="settingsLocationValue">Detecting…</span>
+          </div>
+          <button class="secondary-btn settings-row-btn" id="settingsLocationBtn" type="button">Change</button>
+        </div>
+        <div class="settings-row">
+          <div class="settings-row-info">
+            <span class="settings-row-label">Appearance</span>
+            <span class="settings-row-value" id="settingsThemeValue">Light</span>
+          </div>
+          <button class="secondary-btn settings-row-btn" id="settingsThemeBtn" type="button">Switch theme</button>
         </div>
       </div>
     </section>
