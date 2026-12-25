@@ -444,9 +444,13 @@ function ensureCurrencyOption(code) {
 
 function applyLocation(loc) {
   state.location = loc;
-  els.locationChip.textContent = `${loc.city || loc.country || 'Set location'} · change`;
+  const shortLabel = loc.city || loc.country || 'Set location';
+  const fullLabel = [loc.city, loc.country].filter(Boolean).join(', ') || 'Not set';
+  els.locationChip.textContent = shortLabel;
+  els.locationChip.title = `Change location (${fullLabel})`;
+  els.locationChip.setAttribute('aria-label', `Location: ${fullLabel}. Tap to change.`);
   if (els.settingsLocationValue) {
-    els.settingsLocationValue.textContent = [loc.city, loc.country].filter(Boolean).join(', ') || 'Not set';
+    els.settingsLocationValue.textContent = fullLabel;
   }
   if (loc.currency) {
     ensureCurrencyOption(loc.currency);

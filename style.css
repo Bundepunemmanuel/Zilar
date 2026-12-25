@@ -212,17 +212,18 @@ body {
 
 .topbar {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 8px 0 28px;
+  padding: 6px 0 18px;
 }
 
 .wordmark-lockup {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-shrink: 0;
 }
 
 .wordmark-logo {
@@ -235,24 +236,24 @@ body {
 .wordmark {
   font-family: var(--font-display);
   font-weight: 700;
-  font-size: clamp(1.25rem, 4vw, 1.5rem);
+  font-size: clamp(1.2rem, 4vw, 1.5rem);
   letter-spacing: -0.02em;
 }
 
 .topbar-right {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   min-width: 0;
-  max-width: 100%;
+  justify-content: flex-end;
 }
 
 .theme-toggle {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 40px;
-  height: 40px;
+  width: 36px;
+  height: 36px;
   flex-shrink: 0;
   background: var(--surface);
   border: 1px solid var(--border);
@@ -266,11 +267,12 @@ body {
   border: 1px solid var(--border);
   color: var(--text-muted);
   font-family: var(--font-body);
-  font-size: 0.8125rem;
-  padding: 9px 12px;
+  font-size: 0.78125rem;
+  font-weight: 500;
+  padding: 8px 11px;
   border-radius: 999px;
   cursor: pointer;
-  max-width: clamp(120px, 46vw, 260px);
+  max-width: clamp(104px, 42vw, 220px);
   min-width: 0;
   white-space: nowrap;
   overflow: hidden;
@@ -665,38 +667,71 @@ body {
   background: rgba(34, 197, 94, 0.12);
   border: 1px solid rgba(34, 197, 94, 0.3);
   color: var(--green);
-  font-size: 0.75rem;
+  font-size: 0.72rem;
   font-weight: 600;
-  padding: 6px 12px;
+  padding: 6px 11px;
   border-radius: 999px;
   margin: 0 0 18px;
+  max-width: 100%;
+  line-height: 1.25;
 }
 
-/* Condensed 3-step explainer — icon + one word, in a single row, above the
-   fold and readable at a glance rather than three full sentences further
-   down the page. */
+.trust-badge svg {
+  flex-shrink: 0;
+}
+
+/* Condensed 3-step explainer — clean single row on both mobile and desktop */
 .how-it-works-compact {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0 0 22px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin: 0 0 20px;
   color: var(--text-muted);
-  flex-wrap: wrap;
 }
 
 .how-step-compact {
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 6px;
-  font-size: 0.75rem;
+  text-align: center;
+  gap: 5px;
+  font-size: 0.72rem;
   font-weight: 500;
   color: var(--text-muted);
-  white-space: nowrap;
+  line-height: 1.25;
 }
 
 .how-step-arrow {
+  display: none;
   flex-shrink: 0;
   opacity: 0.5;
+}
+
+@media (min-width: 480px) {
+  .trust-badge {
+    font-size: 0.75rem;
+    padding: 6px 12px;
+  }
+
+  .how-it-works-compact {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0 0 22px;
+    flex-wrap: wrap;
+  }
+
+  .how-step-compact {
+    flex-direction: row;
+    text-align: left;
+    gap: 6px;
+    font-size: 0.75rem;
+    white-space: nowrap;
+  }
+
+  .how-step-arrow {
+    display: block;
+  }
 }
 
 /* Mode selector: always visible so switching modes is one click without hiding
@@ -1661,28 +1696,45 @@ body {
 .workspace-tabs {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 6px;
-  padding: 5px;
-  margin: 0 0 20px;
+  gap: 4px;
+  padding: 4px;
+  margin: 0 0 18px;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 14px;
 }
 
 .workspace-tab {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
   background: transparent;
   border: none;
   border-radius: 10px;
   color: var(--text-muted);
   font-family: var(--font-body);
-  font-size: 0.8125rem;
+  font-size: 0.72rem;
   font-weight: 600;
-  padding: 9px 6px;
+  line-height: 1.1;
+  padding: 8px 4px;
   cursor: pointer;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
   transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.workspace-tab svg {
+  flex-shrink: 0;
+}
+
+@media (min-width: 520px) {
+  .workspace-tab {
+    flex-direction: row;
+    gap: 6px;
+    font-size: 0.8125rem;
+    padding: 9px 10px;
+  }
 }
 
 .workspace-tab:hover {

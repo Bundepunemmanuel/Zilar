@@ -56,10 +56,22 @@
 
     <!-- UNIFIED WORKSPACE TABS: shown when signed in so scanner + dashboard live together -->
     <nav class="workspace-tabs" id="workspaceTabs" aria-label="Workspace" hidden>
-      <button class="workspace-tab workspace-tab--active" id="tabScannerBtn" type="button" data-tab="scanner" aria-selected="true">Scanner</button>
-      <button class="workspace-tab" id="tabHistoryBtn" type="button" data-tab="history" aria-selected="false">History</button>
-      <button class="workspace-tab" id="tabSubmittedBtn" type="button" data-tab="submitted" aria-selected="false">Submitted</button>
-      <button class="workspace-tab" id="tabSettingsBtn" type="button" data-tab="settings" aria-selected="false">Settings</button>
+      <button class="workspace-tab workspace-tab--active" id="tabScannerBtn" type="button" data-tab="scanner" aria-selected="true">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 7h3l1.5-2h7L17 7h3a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.5"/></svg>
+        <span>Scan</span>
+      </button>
+      <button class="workspace-tab" id="tabHistoryBtn" type="button" data-tab="history" aria-selected="false">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+        <span>History</span>
+      </button>
+      <button class="workspace-tab" id="tabSubmittedBtn" type="button" data-tab="submitted" aria-selected="false">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20.59 13.41 11 22l-9-9L11 2h9.59z"/><circle cx="7" cy="7" r="1.5" fill="currentColor" stroke="none"/></svg>
+        <span>Prices</span>
+      </button>
+      <button class="workspace-tab" id="tabSettingsBtn" type="button" data-tab="settings" aria-selected="false">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1z"/></svg>
+        <span>Settings</span>
+      </button>
     </nav>
 
     <!-- Screen-reader-only status announcer: updated at loading/result/error transitions -->
