@@ -2074,3 +2074,268 @@ body {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
+
+/* Condition selector (New / Used / Refurbished) */
+.condition-group {
+  margin-bottom: 16px;
+}
+
+.condition-label {
+  display: block;
+  font-size: 0.8125rem;
+  color: var(--text-muted);
+  margin-bottom: 6px;
+}
+
+.condition-selector {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 4px;
+}
+
+.condition-pill {
+  background: transparent;
+  border: none;
+  border-radius: 9px;
+  color: var(--text-muted);
+  font-family: var(--font-body);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  padding: 10px 8px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.condition-pill:hover {
+  color: var(--text);
+}
+
+.condition-pill--active {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+.condition-pill--active:hover {
+  color: var(--accent-text);
+}
+
+/* Share verdict & result actions */
+.result-action-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 20px;
+}
+
+.result-action-row .share-btn {
+  flex: 1 1 140px;
+  min-height: 52px;
+  max-height: 56px;
+}
+
+.result-action-row .primary-btn--outline {
+  flex: 1 1 160px;
+  margin-top: 0;
+}
+
+.share-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.share-feedback {
+  margin: 10px 0 0;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--green);
+  text-align: center;
+}
+
+/* Dashboard item actions & row delete */
+.dashboard-item-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.dashboard-item-secondary-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.dashboard-submitted-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.row-delete-btn {
+  width: 34px;
+  height: 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  color: var(--text-muted);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.row-delete-btn:hover {
+  color: var(--red);
+  border-color: color-mix(in srgb, var(--red) 45%, var(--border));
+  background: rgba(239, 68, 68, 0.08);
+}
+
+/* Settings danger zone & confirm modal */
+.settings-danger-zone {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+
+.settings-danger-hint {
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  line-height: 1.4;
+}
+
+.settings-danger-btn {
+  flex-shrink: 0;
+  padding: 8px 12px;
+  font-size: 0.8125rem;
+  color: var(--red);
+  border-color: color-mix(in srgb, var(--red) 45%, var(--border));
+}
+
+.settings-danger-btn:hover {
+  background: rgba(239, 68, 68, 0.1);
+}
+
+.confirm-danger-btn {
+  background: var(--red);
+  color: #FFFFFF;
+}
+
+.confirm-danger-btn:hover {
+  filter: brightness(0.95);
+}
+
+/* Install banner, iOS guide, and offline banner */
+.ios-install-steps {
+  margin: 0 0 18px;
+  padding-left: 20px;
+  color: var(--text);
+  font-size: 0.9375rem;
+  line-height: 1.65;
+}
+
+.ios-install-steps li + li {
+  margin-top: 6px;
+}
+
+.install-banner {
+  position: fixed;
+  left: 16px;
+  right: 16px;
+  bottom: 16px;
+  max-width: 520px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 12px 14px;
+  box-shadow: 0 12px 32px rgba(17, 16, 21, 0.16);
+  z-index: 9;
+}
+
+[data-theme="dark"] .install-banner {
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
+}
+
+.install-banner-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  font-size: 0.8125rem;
+}
+
+.install-banner-text strong {
+  color: var(--text);
+  font-size: 0.875rem;
+}
+
+.install-banner-text span {
+  color: var(--text-muted);
+}
+
+.install-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.install-banner-btn {
+  min-height: 38px;
+  padding: 8px 14px;
+  font-size: 0.8125rem;
+  background: var(--accent);
+  color: var(--accent-text);
+  border-color: var(--accent);
+}
+
+.install-banner-dismiss {
+  width: 32px;
+  height: 32px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  border-radius: 8px;
+  font-size: 0.9rem;
+}
+
+.install-banner-dismiss:hover {
+  color: var(--text);
+  background: var(--surface-raised);
+}
+
+.offline-banner {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: 16px;
+  max-width: calc(100% - 32px);
+  background: #1F1B24;
+  color: #F5F3F7;
+  border: 1px solid rgba(234, 179, 8, 0.45);
+  border-radius: 999px;
+  padding: 9px 16px;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  z-index: 20;
+  text-align: center;
+}
+

@@ -775,6 +775,7 @@ export default async function handler(req, res) {
       city,
       country,
       mode, // 'check' (default) or 'best'
+      condition, // 'new' (default) | 'used' | 'refurbished'
       // Not yet sent by the client today — identify.js returns these, but
       // the frontend doesn't currently forward them into this endpoint's
       // request body. Destructured here (and clamped below) so scan
@@ -798,6 +799,11 @@ export default async function handler(req, res) {
         : null;
 
     const scanMode = mode === 'best' ? 'best' : 'check';
+    const ALLOWED_CONDITIONS = new Set(['new', 'used', 'refurbished']);
+    const rawCondition = typeof condition === 'string' ? condition.trim().toLowerCase() : 'new';
+    const safeCondition = ALLOWED_CONDITIONS.has(rawCondition) ? rawCondition : 'new';
+    const conditionLabel =
+      safeCondition === 'used' ? 'Used' : safeCondition === 'refurbished' ? 'Refurbished' : 'New';
 
     // ---- Server-side limit check (the real enforcement, not just the UI's) ----
     // This is the ONLY quota this endpoint consumes from, and it's consumed
@@ -867,7 +873,8 @@ export default async function handler(req, res) {
     // instantly under "price" but came back with nothing under "best
     // price"). The ranking-by-cheapest-first happens in the verdict prompt
     // below, not by begging the search query for it.
-    const searchQuery = `${safeSearchQuery} price ${currency}`;
+    const conditionQueryTerm = safeCondition === 'new' ? '' : `${safeCondition} `;
+    const searchQuery = `${safeSearchQuery} ${conditionQueryTerm}price ${currency}`;
     const searchResults = await searchWithFallback(searchQuery);
     const sourceCount = searchResults.length;
 
@@ -885,6 +892,7 @@ export default async function handler(req, res) {
       verdictPrompt = `You are the pricing engine for Zilar, a shopping app that helps users find the best price for something they want to buy.
 
 Item: ${safeProductName}${safeBrand ? ` (${safeBrand})` : ''}
+Condition: ${conditionLabel}
 Location: ${locationLine}
 Currency: ${currency}
 
@@ -917,6 +925,7 @@ Respond with ONLY valid JSON, no markdown fences, no extra commentary, in exactl
       verdictPrompt = `You are the pricing engine for Zilar, a shopping app that tells users whether an asking price is fair.
 
 Item: ${safeProductName}${safeBrand ? ` (${safeBrand})` : ''}
+Condition: ${conditionLabel}
 Asking price: ${askingPrice} ${currency}
 Location: ${locationLine}
 
@@ -927,7 +936,7 @@ ${sourcesText}
 Using ONLY the information above — never invent a price or URL that isn't in these results:
 1. Set "confidence" to "high" only if multiple distinct results clearly price this exact item, "medium" if results are for similar items or only one exact match, or "insufficient_data" if the results above don't give you anything usable.
 2. Give a one-sentence "confidence_basis" explaining why, referencing how many unique sources you actually found.
-3. If you have enough to estimate one, give a fair-price range as "fair_price_low" and "fair_price_high", PLUS "fair_price_currency": the 3-letter ISO code for whatever currency those two figures are actually computed in. Exclude accessories, replacement parts, and heavily discounted broken/parts listings from the fair-price range. Do your best to base the range on listings already in ${currency} if you have any; if not, it's fine to compute it from whatever currency your evidence is actually in and report that honestly in "fair_price_currency" rather than mislabeling it as ${currency}. If confidence is "insufficient_data", set fair_price_low and fair_price_high to null — do not guess a range.
+3. If you have enough to estimate one, give a fair-price range as "fair_price_low" and "fair_price_high", PLUS "fair_price_currency": the 3-letter ISO code for whatever currency those two figures are actually computed in. Exclude accessories, replacement parts, and heavily discounted broken/parts listings from the fair-price range. Prioritize listings matching the requested condition (${conditionLabel}) when estimating the range. Do your best to base the range on listings already in ${currency} if you have any; if not, it's fine to compute it from whatever currency your evidence is actually in and report that honestly in "fair_price_currency" rather than mislabeling it as ${currency}. If confidence is "insufficient_data", set fair_price_low and fair_price_high to null — do not guess a range.
 4. List up to 3 cheaper sources FROM THE RESULTS ABOVE ONLY, AT MOST ONE entry per unique URL (never repeat the same URL), excluding accessories/parts and labeling used/refurbished condition in "name" if applicable (e.g. "eBay (Used)"). Each needs "name" (lead with platform or retailer, never a person's name), "price", "source_currency" (3-letter ISO code read from that listing's own text), and the exact "url" given above.
 5. Write a one-sentence "explanation" in plain language describing how you arrived at this — what you compared the asking price against.
 6. Never mention shipping, delivery costs, or the user's location in "notes" — a separate caveat already covers that. Use "notes" only for anything else worth flagging about this result, or leave it as an empty string if nothing else applies.
@@ -985,6 +994,7 @@ Respond with ONLY valid JSON, no markdown fences, no extra commentary, in exactl
     parsed.explanation = sanitizeText(parsed.explanation);
     parsed.notes = sanitizeText(parsed.notes);
     parsed.mode = scanMode;
+    parsed.condition = safeCondition;
 
     // Data-freshness: this is live at scan time, not cached — but the user
     // may read the result well after it was generated, so say exactly when
@@ -1099,6 +1109,7 @@ Respond with ONLY valid JSON, no markdown fences, no extra commentary, in exactl
       ipHash,
       userId,
       mode: scanMode,
+      condition: safeCondition,
       productName: safeProductName,
       brand: safeBrand,
       productId: canonicalProductId,

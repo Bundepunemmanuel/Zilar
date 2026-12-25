@@ -7,9 +7,11 @@ const state = {
   scanStatus: null, // { used, limit, resetsAt } — fetched from the server, not localStorage
 
   selectedIntentMode: 'check', // 'check' | 'best' — defaults to 'check' so the form is ready with zero extra taps
+  selectedCondition: 'new', // 'new' | 'used' | 'refurbished'
 
   // --- Multi-step flow: /api/identify -> (version pick) -> (wizard) -> /api/scan ---
   pendingMode: null, // 'check' | 'best' — remembers which button started this run
+  pendingCondition: 'new',
   pendingAskingPrice: null,
   pendingCurrency: null,
   identification: null, // { product_name, brand, version_candidates } from /api/identify
@@ -42,6 +44,7 @@ const els = {
   scanForm: document.getElementById('scanForm'),
   changeIntentBtn: document.getElementById('changeIntentBtn'),
   askingPriceGroup: document.getElementById('askingPriceGroup'),
+  conditionSelector: document.getElementById('conditionSelector'),
   submitScanBtn: document.getElementById('submitScanBtn'),
   scansLeftNote: document.getElementById('scansLeftNote'),
 
@@ -103,6 +106,8 @@ const els = {
   sourcesList: document.getElementById('sourcesList'),
   pricePaidInput: document.getElementById('pricePaidInput'),
   savePriceBtn: document.getElementById('savePriceBtn'),
+  shareVerdictBtn: document.getElementById('shareVerdictBtn'),
+  shareFeedback: document.getElementById('shareFeedback'),
   checkAnotherBtn: document.getElementById('checkAnotherBtn'),
 
   locationModalBackdrop: document.getElementById('locationModalBackdrop'),
@@ -169,6 +174,10 @@ const els = {
   settingsLocationBtn: document.getElementById('settingsLocationBtn'),
   settingsThemeValue: document.getElementById('settingsThemeValue'),
   settingsThemeBtn: document.getElementById('settingsThemeBtn'),
+  settingsInstallRow: document.getElementById('settingsInstallRow'),
+  settingsInstallValue: document.getElementById('settingsInstallValue'),
+  settingsInstallBtn: document.getElementById('settingsInstallBtn'),
+  settingsDeleteAccountBtn: document.getElementById('settingsDeleteAccountBtn'),
 
   signOutBtn: document.getElementById('signOutBtn'),
   dashboardListPanel: document.getElementById('dashboardListPanel'),
@@ -191,10 +200,28 @@ const els = {
   dashboardItemMeta: document.getElementById('dashboardItemMeta'),
   dashboardItemVerdictLine: document.getElementById('dashboardItemVerdictLine'),
   dashboardRecheckBtn: document.getElementById('dashboardRecheckBtn'),
+  dashboardShareBtn: document.getElementById('dashboardShareBtn'),
+  dashboardShareFeedback: document.getElementById('dashboardShareFeedback'),
+  dashboardDeleteScanBtn: document.getElementById('dashboardDeleteScanBtn'),
   dashboardItemSpecsSection: document.getElementById('dashboardItemSpecsSection'),
   dashboardItemSpecsList: document.getElementById('dashboardItemSpecsList'),
   dashboardItemListingsSection: document.getElementById('dashboardItemListingsSection'),
   dashboardItemListingsList: document.getElementById('dashboardItemListingsList'),
+
+  confirmModalBackdrop: document.getElementById('confirmModalBackdrop'),
+  confirmModalTitle: document.getElementById('confirmModalTitle'),
+  confirmModalMessage: document.getElementById('confirmModalMessage'),
+  confirmModalError: document.getElementById('confirmModalError'),
+  confirmCancelBtn: document.getElementById('confirmCancelBtn'),
+  confirmProceedBtn: document.getElementById('confirmProceedBtn'),
+
+  iosInstallModalBackdrop: document.getElementById('iosInstallModalBackdrop'),
+  iosInstallCloseBtn: document.getElementById('iosInstallCloseBtn'),
+  installBanner: document.getElementById('installBanner'),
+  installBannerBtn: document.getElementById('installBannerBtn'),
+  installBannerDismissBtn: document.getElementById('installBannerDismissBtn'),
+  offlineBanner: document.getElementById('offlineBanner'),
+  themeColorMeta: document.getElementById('themeColorMeta'),
 };
 
 function track(eventName, params) {
@@ -815,6 +842,7 @@ async function startScan(mode) {
   clearInlineError(els.scanErrorMessage);
 
   state.pendingMode = mode;
+  state.pendingCondition = state.selectedCondition || 'new';
   state.pendingAskingPrice = mode === 'check' ? parseFloat(els.askingPrice.value) : null;
   state.pendingCurrency = els.currencySelect.value;
   const textDescription = els.textDesc.value.trim();
@@ -1166,6 +1194,7 @@ async function runFinalScan() {
       city: state.location?.city,
       country: state.location?.country,
       mode,
+      condition: state.pendingCondition || 'new',
       identificationConfidence: identification.identification_confidence,
       uncertaintyReason: identification.uncertainty_reason,
     };
@@ -1247,7 +1276,33 @@ if (els.changeIntentBtn) {
   els.changeIntentBtn.addEventListener('click', () => selectIntent('check'));
 }
 
+function selectCondition(condition) {
+  const valid = condition === 'used' || condition === 'refurbished' ? condition : 'new';
+  state.selectedCondition = valid;
+  if (!els.conditionSelector) return;
+  Array.from(els.conditionSelector.querySelectorAll('.condition-pill')).forEach((btn) => {
+    const active = btn.dataset.condition === valid;
+    btn.classList.toggle('condition-pill--active', active);
+    btn.setAttribute('aria-checked', String(active));
+  });
+}
+
+function formatConditionLabel(condition) {
+  if (condition === 'used') return 'Used';
+  if (condition === 'refurbished') return 'Refurbished';
+  return 'New';
+}
+
+if (els.conditionSelector) {
+  els.conditionSelector.addEventListener('click', (e) => {
+    const btn = e.target.closest('.condition-pill');
+    if (!btn) return;
+    selectCondition(btn.dataset.condition);
+  });
+}
+
 selectIntent('check');
+selectCondition('new');
 
 els.submitScanBtn.addEventListener('click', () => {
   if (!state.selectedIntentMode) selectIntent('check');
@@ -1498,7 +1553,9 @@ function renderResult(data, askingPrice, currency, mode) {
     listedCount > 0
       ? `based on ${listedCount} ${listedCount === 1 ? 'listing' : 'listings'} found`
       : 'no comparable listings found';
-  els.confidenceSourceLine.textContent = `${confidenceLabel} — ${sourceText}`;
+  const condText = data.condition && data.condition !== 'new' ? ` · ${formatConditionLabel(data.condition)}` : '';
+  els.confidenceSourceLine.textContent = `${confidenceLabel} — ${sourceText}${condText}`;
+  if (els.shareFeedback) els.shareFeedback.hidden = true;
 
   const freshnessText = formatFreshness(data.generated_at);
   els.freshnessLine.textContent = freshnessText;
@@ -1680,6 +1737,124 @@ els.savePriceBtn.addEventListener('click', async () => {
   }
 });
 
+// ---------- Share verdict (native share sheet on mobile, clipboard fallback) ----------
+
+function buildShareTextFromResult(result) {
+  if (!result) return '';
+  const name = [result.brand, result.product_name].filter(Boolean).join(' ') || 'this item';
+  const cond = result.condition && result.condition !== 'new' ? ` (${formatConditionLabel(result.condition)})` : '';
+  const currency = result.currency || 'USD';
+  const lines = [];
+
+  if (result.mode === 'best') {
+    const best = Array.isArray(result.sources) && result.sources.length > 0 ? result.sources[0] : null;
+    lines.push(`Zilar best price: ${name}${cond}`);
+    if (best) {
+      lines.push(`Best found: ${formatMoney(best.price, best.display_currency || currency)} at ${best.name}`);
+    } else {
+      lines.push('No live price listings found yet.');
+    }
+  } else {
+    lines.push(`Zilar price check: ${name}${cond}`);
+    const askingText = result.askingPrice != null ? formatMoney(result.askingPrice, currency) : '';
+    const verdict = result.verdict_label || DASHBOARD_VERDICT_LABELS[result.verdict] || 'Checked';
+    if (result.fair_price_low != null && result.fair_price_high != null) {
+      lines.push(
+        `Asking: ${askingText} · Fair range: ${formatMoney(result.fair_price_low, currency)}–${formatMoney(
+          result.fair_price_high,
+          currency
+        )} (${verdict})`
+      );
+    } else if (askingText) {
+      lines.push(`Asking: ${askingText} (${verdict})`);
+    }
+  }
+  lines.push('Check prices before you buy: https://zilar.vercel.app/');
+  return lines.join('\n');
+}
+
+function buildShareTextFromSavedScan(scan) {
+  if (!scan) return '';
+  return buildShareTextFromResult({
+    brand: scan.brand,
+    product_name: scan.product_name,
+    condition: scan.condition || 'new',
+    mode: scan.mode,
+    currency: scan.currency,
+    askingPrice: scan.asking_price,
+    fair_price_low: scan.fair_price_low,
+    fair_price_high: scan.fair_price_high,
+    verdict: scan.verdict,
+    sources: Array.isArray(scan.listings) ? scan.listings : [],
+  });
+}
+
+async function copyTextSafe(text) {
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // Fall through to legacy copy
+    }
+  }
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand('copy');
+    ta.remove();
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+let shareFeedbackTimer = null;
+function showShareFeedback(el, message) {
+  if (!el) return;
+  el.textContent = message;
+  el.hidden = false;
+  if (shareFeedbackTimer) clearTimeout(shareFeedbackTimer);
+  shareFeedbackTimer = setTimeout(() => {
+    el.hidden = true;
+  }, 2600);
+}
+
+async function triggerShare(text, feedbackEl) {
+  if (!text) return;
+  if (typeof navigator.share === 'function') {
+    try {
+      await navigator.share({
+        title: 'Zilar price check',
+        text,
+        url: 'https://zilar.vercel.app/',
+      });
+      track('verdict_shared', { method: 'native' });
+      return;
+    } catch (err) {
+      if (err?.name === 'AbortError') return;
+    }
+  }
+  const copied = await copyTextSafe(text);
+  if (copied) {
+    track('verdict_shared', { method: 'copy' });
+    showShareFeedback(feedbackEl, 'Copied verdict — paste it into WhatsApp or anywhere.');
+  } else {
+    showShareFeedback(feedbackEl, 'Could not copy — try selecting the text manually.');
+  }
+}
+
+if (els.shareVerdictBtn) {
+  els.shareVerdictBtn.addEventListener('click', () => {
+    triggerShare(buildShareTextFromResult(state.lastResult), els.shareFeedback);
+  });
+}
+
 // ---------- Inline product-name correction & re-check ----------
 
 if (els.editProductBtn && els.editProductForm && els.editProductInput && els.cancelEditProductBtn) {
@@ -1739,6 +1914,7 @@ els.checkAnotherBtn.addEventListener('click', () => {
   state.identification = null;
   state.selectedVersion = null;
   state.pendingMode = null;
+  state.pendingCondition = state.selectedCondition || 'new';
   state.pendingAskingPrice = null;
   state.pendingCurrency = null;
   state.flowTotal = 0;
@@ -1746,6 +1922,7 @@ els.checkAnotherBtn.addEventListener('click', () => {
   els.scanRetryMessage.hidden = true;
   clearInlineError(els.scanErrorMessage);
   clearInlineError(els.logPriceError);
+  if (els.shareFeedback) els.shareFeedback.hidden = true;
   els.photoInput.value = '';
   els.photoPreviewWrap.hidden = true;
   els.textDescWrap.hidden = true;
@@ -1756,6 +1933,7 @@ els.checkAnotherBtn.addEventListener('click', () => {
   els.submitScanBtn.disabled = false;
   els.resultPhoto.hidden = true;
   selectIntent(state.selectedIntentMode || 'check');
+  selectCondition(state.selectedCondition || 'new');
 
   renderScansLeftNote();
   if (hasScansLeft()) {
@@ -1774,12 +1952,14 @@ function applyTheme(theme) {
     els.themeIconSun.hidden = false;
     els.themeToggle.setAttribute('aria-label', 'Switch to light mode');
     if (els.settingsThemeValue) els.settingsThemeValue.textContent = 'Dark';
+    if (els.themeColorMeta) els.themeColorMeta.setAttribute('content', '#0A090D');
   } else {
     document.documentElement.removeAttribute('data-theme');
     els.themeIconMoon.hidden = false;
     els.themeIconSun.hidden = true;
     els.themeToggle.setAttribute('aria-label', 'Switch to dark mode');
     if (els.settingsThemeValue) els.settingsThemeValue.textContent = 'Light';
+    if (els.themeColorMeta) els.themeColorMeta.setAttribute('content', '#FFFFFF');
   }
 }
 
@@ -1813,6 +1993,7 @@ const SUPABASE_ANON_KEY = 'YOUR_ANON_KEY';
 
 let supabaseClient = null;
 let cachedDashboardScans = [];
+let cachedSubmittedPrices = [];
 
 function createSupabaseClientIfValid(url, anonKey) {
   if (!window.supabase || !url || !anonKey) return null;
@@ -2170,10 +2351,40 @@ function renderSubmittedPrices(rows) {
       trailing.appendChild(badge);
     }
 
+    const actionsWrap = document.createElement('span');
+    actionsWrap.className = 'dashboard-submitted-row-actions';
+    actionsWrap.appendChild(trailing);
+
+    if (entry.id != null) {
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'row-delete-btn';
+      delBtn.setAttribute('aria-label', `Delete submitted price for ${entry.product_name || 'item'}`);
+      delBtn.innerHTML =
+        '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6"/></svg>';
+      delBtn.addEventListener('click', () => {
+        openConfirmModal({
+          title: 'Delete submitted price?',
+          message: `Remove your logged price of ${formatMoney(entry.price_paid, entry.currency)} for ${
+            entry.product_name || 'this item'
+          }?`,
+          confirmLabel: 'Delete price',
+          onConfirm: async () => {
+            await runAccountAction({ action: 'delete_submitted_price', entryId: String(entry.id) });
+            cachedSubmittedPrices = cachedSubmittedPrices.filter((r) => String(r.id) !== String(entry.id));
+            renderSubmittedPrices(cachedSubmittedPrices);
+            if (els.dashboardStatSubmitted) els.dashboardStatSubmitted.textContent = String(cachedSubmittedPrices.length);
+            track('submitted_price_deleted');
+          },
+        });
+      });
+      actionsWrap.appendChild(delBtn);
+    }
+
     main.appendChild(product);
     main.appendChild(meta);
     row.appendChild(main);
-    row.appendChild(trailing);
+    row.appendChild(actionsWrap);
     els.dashboardSubmittedList.appendChild(row);
   });
 }
@@ -2215,12 +2426,16 @@ function openDashboardItem(scan) {
   els.dashboardItemProduct.textContent = scan.brand ? `${scan.brand} · ${scan.product_name}` : scan.product_name;
 
   const metaParts = [formatScanDate(scan.created_at)];
+  if (scan.condition && scan.condition !== 'new') {
+    metaParts.push(formatConditionLabel(scan.condition));
+  }
   const place = [scan.city, scan.country].filter(Boolean).join(', ');
   if (place) metaParts.push(place);
   if (scan.identification_confidence === 'uncertain') {
     metaParts.push('Zilar was not fully sure about this identification');
   }
   els.dashboardItemMeta.textContent = metaParts.join(' · ');
+  if (els.dashboardShareFeedback) els.dashboardShareFeedback.hidden = true;
 
   if (scan.mode === 'check' && scan.asking_price != null) {
     const verdictLabel = DASHBOARD_VERDICT_LABELS[scan.verdict] || 'Too little data';
@@ -2321,13 +2536,14 @@ async function loadDashboardData() {
 
   if (els.dashboardSubmittedEmptyState && els.dashboardSubmittedList) {
     if (submittedResult.status === 'fulfilled' && !submittedResult.value.error) {
-      const submittedRows = submittedResult.value.data || [];
-      renderSubmittedPrices(submittedRows);
-      if (els.dashboardStatSubmitted) els.dashboardStatSubmitted.textContent = String(submittedRows.length);
+      cachedSubmittedPrices = submittedResult.value.data || [];
+      renderSubmittedPrices(cachedSubmittedPrices);
+      if (els.dashboardStatSubmitted) els.dashboardStatSubmitted.textContent = String(cachedSubmittedPrices.length);
     } else {
       if (submittedResult.status === 'fulfilled' && submittedResult.value.error) {
         console.warn('crowdsourced_prices read error:', submittedResult.value.error.message);
       }
+      cachedSubmittedPrices = [];
       if (els.dashboardStatSubmitted) els.dashboardStatSubmitted.textContent = '0';
       els.dashboardSubmittedEmptyState.textContent = 'Could not load your submitted prices. Try again later.';
       els.dashboardSubmittedEmptyState.hidden = false;
@@ -2383,6 +2599,85 @@ async function routeToCurrentPath({ replace = false } = {}) {
 
   showView(hasScansLeft() ? els.scanView : els.lockedView, { replace });
 }
+
+// ---------- In-page confirmation modal & account action helper ----------
+
+let activeConfirmCallback = null;
+
+function closeConfirmModal() {
+  activeConfirmCallback = null;
+  if (els.confirmModalBackdrop) els.confirmModalBackdrop.hidden = true;
+  if (els.confirmModalError) clearInlineError(els.confirmModalError);
+  if (els.confirmProceedBtn) {
+    els.confirmProceedBtn.disabled = false;
+    els.confirmProceedBtn.textContent = 'Delete';
+  }
+}
+
+function openConfirmModal({ title, message, confirmLabel = 'Delete', onConfirm }) {
+  if (!els.confirmModalBackdrop) return;
+  activeConfirmCallback = onConfirm;
+  if (els.confirmModalTitle) els.confirmModalTitle.textContent = title || 'Are you sure?';
+  if (els.confirmModalMessage) els.confirmModalMessage.textContent = message || '';
+  if (els.confirmProceedBtn) {
+    els.confirmProceedBtn.disabled = false;
+    els.confirmProceedBtn.textContent = confirmLabel;
+  }
+  if (els.confirmModalError) clearInlineError(els.confirmModalError);
+  els.confirmModalBackdrop.hidden = false;
+}
+
+async function runAccountAction(payload) {
+  const authHeader = await getAuthHeader();
+  if (!authHeader.Authorization) {
+    throw new Error('Please sign in again to continue.');
+  }
+  const res = await fetch('/api/account-action', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeader },
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || 'Could not complete this action.');
+  }
+  return data;
+}
+
+if (els.confirmCancelBtn) {
+  els.confirmCancelBtn.addEventListener('click', closeConfirmModal);
+}
+if (els.confirmModalBackdrop) {
+  els.confirmModalBackdrop.addEventListener('click', (e) => {
+    if (e.target === els.confirmModalBackdrop) closeConfirmModal();
+  });
+}
+if (els.confirmProceedBtn) {
+  els.confirmProceedBtn.addEventListener('click', async () => {
+    if (!activeConfirmCallback) return;
+    if (els.confirmModalError) clearInlineError(els.confirmModalError);
+    els.confirmProceedBtn.disabled = true;
+    const origText = els.confirmProceedBtn.textContent;
+    els.confirmProceedBtn.textContent = 'Deleting…';
+    try {
+      await activeConfirmCallback();
+      closeConfirmModal();
+    } catch (err) {
+      els.confirmProceedBtn.disabled = false;
+      els.confirmProceedBtn.textContent = origText;
+      if (els.confirmModalError) {
+        showInlineError(els.confirmModalError, err?.message || 'Could not complete this action.');
+      }
+    }
+  });
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    if (els.confirmModalBackdrop && !els.confirmModalBackdrop.hidden) closeConfirmModal();
+    if (els.iosInstallModalBackdrop && !els.iosInstallModalBackdrop.hidden) els.iosInstallModalBackdrop.hidden = true;
+  }
+});
 
 // ---------- Wiring ----------
 
@@ -2594,10 +2889,32 @@ function wireAccountAndDashboard() {
   els.signOutBtn.addEventListener('click', async () => {
     await supabaseClient.auth.signOut();
     cachedDashboardScans = [];
+    cachedSubmittedPrices = [];
     track('signed_out');
     await refreshScanStatus();
     showView(hasScansLeft() ? els.scanView : els.lockedView);
   });
+
+  if (els.settingsDeleteAccountBtn) {
+    els.settingsDeleteAccountBtn.addEventListener('click', () => {
+      openConfirmModal({
+        title: 'Delete your account?',
+        message:
+          'This permanently deletes your Zilar account, all saved scans, private photos, and submitted prices. This cannot be undone.',
+        confirmLabel: 'Delete account',
+        onConfirm: async () => {
+          await runAccountAction({ action: 'delete_account' });
+          await supabaseClient.auth.signOut().catch(() => {});
+          cachedDashboardScans = [];
+          cachedSubmittedPrices = [];
+          state.activeDashboardScan = null;
+          track('account_deleted');
+          await refreshScanStatus();
+          showView(hasScansLeft() ? els.scanView : els.lockedView, { replace: true });
+        },
+      });
+    });
+  }
 
   if (els.dashboardSearchInput) {
     els.dashboardSearchInput.addEventListener('input', () => {
@@ -2631,6 +2948,7 @@ function wireAccountAndDashboard() {
           ? 'check'
           : 'best';
       state.pendingMode = recheckMode;
+      state.pendingCondition = scan.condition === 'used' || scan.condition === 'refurbished' ? scan.condition : 'new';
       state.pendingAskingPrice = recheckMode === 'check' ? Number(scan.asking_price) : null;
       state.pendingCurrency = scan.currency || els.currencySelect.value || 'USD';
 
@@ -2655,6 +2973,37 @@ function wireAccountAndDashboard() {
 
       track('recheck_from_history', { mode: recheckMode });
       await runFinalScan();
+    });
+  }
+
+  if (els.dashboardShareBtn) {
+    els.dashboardShareBtn.addEventListener('click', () => {
+      triggerShare(buildShareTextFromSavedScan(state.activeDashboardScan), els.dashboardShareFeedback);
+    });
+  }
+
+  if (els.dashboardDeleteScanBtn) {
+    els.dashboardDeleteScanBtn.addEventListener('click', () => {
+      const scan = state.activeDashboardScan;
+      if (!scan || !scan.id) return;
+      openConfirmModal({
+        title: 'Delete this scan?',
+        message: `Remove "${scan.product_name || 'this item'}" and its saved photo from your history?`,
+        confirmLabel: 'Delete scan',
+        onConfirm: async () => {
+          await runAccountAction({ action: 'delete_scan', scanId: String(scan.id) });
+          cachedDashboardScans = cachedDashboardScans.filter((s) => String(s.id) !== String(scan.id));
+          state.activeDashboardScan = null;
+          const locationCount = renderLocationBreakdown(cachedDashboardScans);
+          renderHistoryList(cachedDashboardScans, els.dashboardSearchInput?.value || '');
+          if (els.dashboardSearchInput) els.dashboardSearchInput.hidden = cachedDashboardScans.length < 2;
+          if (els.dashboardStatScans) els.dashboardStatScans.textContent = String(cachedDashboardScans.length);
+          if (els.dashboardStatLocations) els.dashboardStatLocations.textContent = String(locationCount);
+          els.dashboardItemPanel.hidden = true;
+          els.dashboardListPanel.hidden = false;
+          track('scan_deleted');
+        },
+      });
     });
   }
 
@@ -2731,9 +3080,118 @@ async function initAuth() {
   wireAccountAndDashboard();
 }
 
+// ---------- PWA: service worker, offline indicator, and in-app install UI ----------
+
+let deferredInstallPrompt = null;
+
+function isStandaloneMode() {
+  return (
+    window.matchMedia('(display-mode: standalone)').matches ||
+    window.navigator.standalone === true
+  );
+}
+
+function isIosSafari() {
+  const ua = window.navigator.userAgent || '';
+  const isIos = /iPad|iPhone|iPod/.test(ua) || (window.navigator.platform === 'MacIntel' && window.navigator.maxTouchPoints > 1);
+  const isSafari = /Safari/.test(ua) && !/CriOS|FxiOS|EdgiOS|OPiOS/.test(ua);
+  return isIos && isSafari;
+}
+
+function syncInstallUi() {
+  const installed = isStandaloneMode();
+  if (els.settingsInstallRow) {
+    els.settingsInstallRow.hidden = installed;
+  }
+  if (els.settingsInstallValue && !installed) {
+    els.settingsInstallValue.textContent = isIosSafari()
+      ? 'Add to Home Screen via Safari'
+      : 'Add Zilar to your home screen';
+  }
+  if (installed && els.installBanner) {
+    els.installBanner.hidden = true;
+  }
+}
+
+async function promptPwaInstall() {
+  if (deferredInstallPrompt) {
+    deferredInstallPrompt.prompt();
+    const choice = await deferredInstallPrompt.userChoice.catch(() => null);
+    deferredInstallPrompt = null;
+    if (els.installBanner) els.installBanner.hidden = true;
+    if (choice?.outcome === 'accepted') {
+      track('pwa_install_accepted');
+    }
+    syncInstallUi();
+    return;
+  }
+  if (isIosSafari() && els.iosInstallModalBackdrop) {
+    els.iosInstallModalBackdrop.hidden = false;
+    return;
+  }
+  if (els.settingsInstallValue) {
+    els.settingsInstallValue.textContent = 'Open your browser menu and tap "Install app" or "Add to Home Screen".';
+  }
+}
+
+function initPwa() {
+  syncInstallUi();
+
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredInstallPrompt = e;
+    if (!isStandaloneMode() && els.installBanner) {
+      const dismissed = sessionStorage.getItem('zilar_install_banner_dismissed') === '1';
+      if (!dismissed) els.installBanner.hidden = false;
+    }
+    syncInstallUi();
+  });
+
+  window.addEventListener('appinstalled', () => {
+    deferredInstallPrompt = null;
+    if (els.installBanner) els.installBanner.hidden = true;
+    syncInstallUi();
+  });
+
+  if (els.settingsInstallBtn) {
+    els.settingsInstallBtn.addEventListener('click', promptPwaInstall);
+  }
+  if (els.installBannerBtn) {
+    els.installBannerBtn.addEventListener('click', promptPwaInstall);
+  }
+  if (els.installBannerDismissBtn && els.installBanner) {
+    els.installBannerDismissBtn.addEventListener('click', () => {
+      els.installBanner.hidden = true;
+      sessionStorage.setItem('zilar_install_banner_dismissed', '1');
+    });
+  }
+  if (els.iosInstallCloseBtn && els.iosInstallModalBackdrop) {
+    els.iosInstallCloseBtn.addEventListener('click', () => {
+      els.iosInstallModalBackdrop.hidden = true;
+    });
+  }
+  if (els.iosInstallModalBackdrop) {
+    els.iosInstallModalBackdrop.addEventListener('click', (e) => {
+      if (e.target === els.iosInstallModalBackdrop) els.iosInstallModalBackdrop.hidden = true;
+    });
+  }
+
+  const syncOnlineState = () => {
+    if (els.offlineBanner) els.offlineBanner.hidden = navigator.onLine;
+  };
+  window.addEventListener('online', syncOnlineState);
+  window.addEventListener('offline', syncOnlineState);
+  syncOnlineState();
+
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('/sw.js').catch(() => {});
+  }
+}
+
 // ---------- Init ----------
 
 initTheme();
+initPwa();
 detectLocation();
 refreshScanStatus();
 initAuth();

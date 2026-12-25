@@ -8,6 +8,12 @@
 
   <link rel="icon" type="image/png" href="/favicon.png" />
   <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <meta name="theme-color" content="#FFFFFF" id="themeColorMeta" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="Zilar" />
 
   <meta property="og:type" content="website" />
   <meta property="og:title" content="Zilar — know if you're overpaying before you buy" />
@@ -208,6 +214,15 @@
           </div>
         </div>
 
+        <div class="field-group condition-group">
+          <span class="condition-label" id="conditionLabel">Condition</span>
+          <div class="condition-selector" id="conditionSelector" role="radiogroup" aria-labelledby="conditionLabel">
+            <button class="condition-pill condition-pill--active" type="button" data-condition="new" role="radio" aria-checked="true">New</button>
+            <button class="condition-pill" type="button" data-condition="used" role="radio" aria-checked="false">Used</button>
+            <button class="condition-pill" type="button" data-condition="refurbished" role="radio" aria-checked="false">Refurbished</button>
+          </div>
+        </div>
+
         <button class="primary-btn" id="submitScanBtn" type="button">Check the price</button>
       </div>
 
@@ -334,7 +349,14 @@
         <p class="inline-error" id="logPriceError" hidden></p>
       </div>
 
-      <button class="primary-btn primary-btn--outline" id="checkAnotherBtn" type="button">Check another item</button>
+      <div class="result-action-row">
+        <button class="secondary-btn share-btn" id="shareVerdictBtn" type="button">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.59 13.51l6.83 3.98M15.41 6.51l-6.82 3.98"/></svg>
+          Share verdict
+        </button>
+        <button class="primary-btn primary-btn--outline" id="checkAnotherBtn" type="button">Check another item</button>
+      </div>
+      <p class="share-feedback" id="shareFeedback" role="status" aria-live="polite" hidden></p>
     </section>
 
     <!-- LOCKED -->
@@ -414,6 +436,14 @@
 
         <div class="dashboard-item-actions">
           <button class="primary-btn" id="dashboardRecheckBtn" type="button">Re-check this item's price</button>
+          <div class="dashboard-item-secondary-actions">
+            <button class="secondary-btn share-btn" id="dashboardShareBtn" type="button">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.59 13.51l6.83 3.98M15.41 6.51l-6.82 3.98"/></svg>
+              Share
+            </button>
+            <button class="secondary-btn settings-signout-btn" id="dashboardDeleteScanBtn" type="button">Delete scan</button>
+          </div>
+          <p class="share-feedback" id="dashboardShareFeedback" role="status" aria-live="polite" hidden></p>
         </div>
 
         <div class="specs-section" id="dashboardItemSpecsSection" hidden>
@@ -457,6 +487,13 @@
             <button class="secondary-btn" id="settingsChangePasswordBtn" type="button">Change password</button>
             <button class="secondary-btn settings-signout-btn" id="signOutBtn" type="button">Sign out</button>
           </div>
+          <div class="settings-danger-zone">
+            <div class="settings-row-info">
+              <span class="settings-row-label">Delete account</span>
+              <span class="settings-danger-hint">Permanently removes your saved scans, photos, and submitted prices.</span>
+            </div>
+            <button class="secondary-btn settings-danger-btn" id="settingsDeleteAccountBtn" type="button">Delete</button>
+          </div>
         </div>
         <div id="settingsSignedOutBlock">
           <p class="settings-row-label">Sign in or create an account to save your scans and submitted prices across devices.</p>
@@ -482,6 +519,13 @@
             <span class="settings-row-value" id="settingsThemeValue">Light</span>
           </div>
           <button class="secondary-btn settings-row-btn" id="settingsThemeBtn" type="button">Switch theme</button>
+        </div>
+        <div class="settings-row" id="settingsInstallRow">
+          <div class="settings-row-info">
+            <span class="settings-row-label">Install app</span>
+            <span class="settings-row-value" id="settingsInstallValue">Add Zilar to your home screen</span>
+          </div>
+          <button class="secondary-btn settings-row-btn" id="settingsInstallBtn" type="button">Install</button>
         </div>
       </div>
     </section>
@@ -540,6 +584,51 @@
           <button class="text-link text-link--small" id="authForgotPasswordBtn" type="button">Forgot password?</button>
         </div>
       </div>
+    </div>
+
+    <!-- CONFIRMATION MODAL (replaces native window.confirm) -->
+    <div class="modal-backdrop" id="confirmModalBackdrop" hidden>
+      <div class="modal" role="dialog" aria-modal="true" aria-labelledby="confirmModalTitle">
+        <h2 id="confirmModalTitle">Are you sure?</h2>
+        <p class="modal-subhead" id="confirmModalMessage"></p>
+        <p class="inline-error" id="confirmModalError" hidden></p>
+        <div class="modal-actions">
+          <button class="secondary-btn" id="confirmCancelBtn" type="button">Cancel</button>
+          <button class="primary-btn confirm-danger-btn" id="confirmProceedBtn" type="button">Delete</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- IOS INSTALL INSTRUCTIONS MODAL -->
+    <div class="modal-backdrop" id="iosInstallModalBackdrop" hidden>
+      <div class="modal" role="dialog" aria-modal="true" aria-labelledby="iosInstallModalTitle">
+        <h2 id="iosInstallModalTitle">Install Zilar on iPhone / iPad</h2>
+        <ol class="ios-install-steps">
+          <li>Open Zilar in <strong>Safari</strong>.</li>
+          <li>Tap the <strong>Share</strong> icon in the toolbar.</li>
+          <li>Scroll down and tap <strong>Add to Home Screen</strong>, then <strong>Add</strong>.</li>
+        </ol>
+        <div class="modal-actions">
+          <button class="primary-btn" id="iosInstallCloseBtn" type="button">Got it</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- NON-INTRUSIVE INSTALL BANNER (shown only when browser supports install prompt) -->
+    <div class="install-banner" id="installBanner" hidden>
+      <div class="install-banner-text">
+        <strong>Install Zilar</strong>
+        <span>Faster access from your home screen.</span>
+      </div>
+      <div class="install-banner-actions">
+        <button class="secondary-btn install-banner-btn" id="installBannerBtn" type="button">Install</button>
+        <button class="install-banner-dismiss" id="installBannerDismissBtn" type="button" aria-label="Dismiss install banner">✕</button>
+      </div>
+    </div>
+
+    <!-- OFFLINE STATUS BANNER -->
+    <div class="offline-banner" id="offlineBanner" role="status" aria-live="polite" hidden>
+      You're offline — live price checks need internet.
     </div>
 
     </div>

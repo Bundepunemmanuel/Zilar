@@ -57,6 +57,7 @@ export async function recordScanResult({
   ipHash,
   userId = null,
   mode,
+  condition = 'new',
   productName,
   brand = null,
   productId = null,
@@ -81,6 +82,7 @@ export async function recordScanResult({
       user_id: userId,
       ip_hash: ipHash,
       mode,
+      condition,
       product_name: productName,
       brand,
       product_id: productId,
@@ -106,7 +108,7 @@ export async function recordScanResult({
       return { saved: true, scanId: null };
     }
 
-    const optionalRetryCols = ['product_id', 'identification_confidence', 'uncertainty_reason'];
+    const optionalRetryCols = ['condition', 'product_id', 'identification_confidence', 'uncertainty_reason'];
     let insertPayload = { ...record };
     let data = null;
     let error = null;
