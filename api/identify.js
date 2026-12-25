@@ -22,6 +22,20 @@ const MAX_IMAGE_BYTES = 6 * 1024 * 1024;
 const IDENTIFY_LIMIT = 15;
 const NO_MARK_PATTERN = /\bno (visible\s+)?(model number|brand mark(ing)?|logo|spec sticker|label)\b/i;
 
+function withTimeout(promise, ms, label) {
+  let timer;
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => {
+      timer = setTimeout(() => {
+        const err = new Error(`${label} timed out after ${ms}ms`);
+        err.isTimeout = true;
+        reject(err);
+      }, ms);
+    }),
+  ]).finally(() => clearTimeout(timer));
+}
+
 function extractJsonObject(raw) {
   if (typeof raw !== 'string') return null;
   const trimmed = raw.trim();
@@ -230,14 +244,21 @@ export default async function handler(req, res) {
           ]
         : promptText;
 
+    const deadlineAt = Date.now() + 45_000;
+
     // ---- Pass 1: Fast identification with gemini-3.5-flash-lite ----
-    const pass1Interaction = await ai.interactions.create({
-      model: 'gemini-3.5-flash-lite',
-      input: buildInput(buildPass1Prompt(effectiveDescription)),
-      generation_config: { thinking_level: 'high' },
-      response_format: { type: 'text', mime_type: 'application/json' },
-      store: false,
-    });
+    // Link/text inputs already spell out the item name and do not need heavy visual reasoning.
+    const pass1Interaction = await withTimeout(
+      ai.interactions.create({
+        model: 'gemini-3.5-flash-lite',
+        input: buildInput(buildPass1Prompt(effectiveDescription)),
+        generation_config: { thinking_level: hasImage ? 'high' : 'low' },
+        response_format: { type: 'text', mime_type: 'application/json' },
+        store: false,
+      }),
+      22_000,
+      'Pass 1 identification'
+    );
 
     let idData = extractJsonObject(pass1Interaction.output_text);
     if (!idData) {
@@ -246,9 +267,10 @@ export default async function handler(req, res) {
     }
 
     // ---- Pass 2 (Hybrid Escalation): gemini-helium + native Google Search grounding ----
-    // Escalate whenever a screenshot/social UI overlay is detected, no physical brand is
-    // printed on the object, or Pass 1 is uncertain. Uses Gemini's built-in Google Search
-    // tool (never consumes monthly Tavily credits). Clear branded products skip Pass 2.
+    // Escalate ONLY when Pass 1 returned no valid candidates OR when a photo has a
+    // screenshot overlay / missing printed brand / uncertainty. Never run slow helium
+    // search just because a blocked link fell back to a readable URL slug — /api/scan
+    // performs the live web search right after. Always stay well inside Vercel's 60s cap.
     const pass1BrandPrinted =
       typeof idData.physical_brand_printed === 'string' && idData.physical_brand_printed.trim()
         ? idData.physical_brand_printed.trim()
@@ -256,45 +278,53 @@ export default async function handler(req, res) {
     const pass1NoMark = NO_MARK_PATTERN.test(idData.visual_observation || '');
     const needsEscalation =
       sanitizeVersionCandidates(idData.version_candidates).length === 0 ||
-      (Boolean(linkDetails && !linkDetails.title && linkDetails.urlSlugHint) &&
-        idData.identification_confidence !== 'confirmed') ||
       (hasImage &&
         (Boolean(idData.is_screenshot_or_overlay) ||
           !pass1BrandPrinted ||
           idData.identification_confidence !== 'confirmed' ||
           pass1NoMark));
 
-    if (needsEscalation) {
+    if (needsEscalation && deadlineAt - Date.now() > 8_000) {
       const pass2Prompt = buildPass2HeliumPrompt({
         textDescription: effectiveDescription,
         pass1Data: idData,
       });
 
       let pass2Parsed = null;
+      const searchBudgetMs = Math.min(20_000, Math.max(5_000, deadlineAt - Date.now() - 4_000));
       try {
         // Primary Pass 2: gemini-helium + built-in Google Search grounding
-        const pass2Interaction = await ai.interactions.create({
-          model: 'gemini-helium',
-          input: buildInput(pass2Prompt),
-          generation_config: { thinking_level: 'medium' },
-          tools: [{ type: 'google_search' }],
-          store: false,
-        });
-        pass2Parsed = extractJsonObject(pass2Interaction.output_text);
-      } catch (err) {
-        console.warn('Pass 2 google_search call failed, retrying structured JSON helium:', err?.message);
-      }
-
-      if (!pass2Parsed) {
-        try {
-          // Fallback Pass 2: gemini-helium with strict JSON schema
-          const pass2Fallback = await ai.interactions.create({
+        const pass2Interaction = await withTimeout(
+          ai.interactions.create({
             model: 'gemini-helium',
             input: buildInput(pass2Prompt),
             generation_config: { thinking_level: 'medium' },
-            response_format: { type: 'text', mime_type: 'application/json' },
+            tools: [{ type: 'google_search' }],
             store: false,
-          });
+          }),
+          searchBudgetMs,
+          'Pass 2 identification'
+        );
+        pass2Parsed = extractJsonObject(pass2Interaction.output_text);
+      } catch (err) {
+        console.warn('Pass 2 google_search call failed, checking remaining budget:', err?.message);
+      }
+
+      const fallbackBudgetMs = deadlineAt - Date.now();
+      if (!pass2Parsed && fallbackBudgetMs > 10_000) {
+        try {
+          // Fallback Pass 2: gemini-helium with strict JSON schema
+          const pass2Fallback = await withTimeout(
+            ai.interactions.create({
+              model: 'gemini-helium',
+              input: buildInput(pass2Prompt),
+              generation_config: { thinking_level: 'low' },
+              response_format: { type: 'text', mime_type: 'application/json' },
+              store: false,
+            }),
+            fallbackBudgetMs - 2_000,
+            'Pass 2 fallback identification'
+          );
           pass2Parsed = extractJsonObject(pass2Fallback.output_text);
         } catch (err) {
           console.warn('Pass 2 fallback helium call failed, keeping Pass 1 result:', err?.message);
@@ -373,6 +403,9 @@ export default async function handler(req, res) {
     return res.status(200).json(responsePayload);
   } catch (err) {
     console.error('identify.js error:', err);
+    if (err?.isTimeout) {
+      return res.status(504).json({ error: 'Identifying that took too long — try again or type the product name.' });
+    }
     if (err?.status === 429) {
       return res
         .status(429)

@@ -898,6 +898,22 @@ function validateBeforeSubmit(mode) {
 // in either, never costs the user a real check. See api/identify.js and
 // api/scan.js for the server-side half of this.
 
+async function safeParseJsonResponse(res) {
+  const text = await res.text();
+  try {
+    return JSON.parse(text);
+  } catch {
+    if (res.status === 504 || res.status === 408) {
+      return { error: 'That took a bit too long — try again or type the product name directly.' };
+    }
+    return {
+      error: res.ok
+        ? 'Received an unexpected response from the server. Please try again.'
+        : `Something went wrong on the server (${res.status}). Please try again.`,
+    };
+  }
+}
+
 async function startScan(mode) {
   if (!hasScansLeft()) {
     showLockedView();
@@ -954,7 +970,7 @@ async function startScan(mode) {
       }),
     });
 
-    const data = await res.json();
+    const data = await safeParseJsonResponse(res);
     if (!res.ok) throw new Error(data.error || 'Something went wrong');
 
     const linkMeta = data.extracted_from_link;
@@ -1330,7 +1346,7 @@ async function runFinalScan() {
       body: JSON.stringify(payload),
     });
 
-    const data = await res.json();
+    const data = await safeParseJsonResponse(res);
 
     if (!res.ok) {
       if (data.limitReached) {

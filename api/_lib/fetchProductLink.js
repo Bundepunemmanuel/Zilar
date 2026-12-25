@@ -2,9 +2,9 @@ import dns from 'node:dns/promises';
 import net from 'node:net';
 import { sanitizeShortText } from './sanitize.js';
 
-const MAX_REDIRECTS = 3;
+const MAX_REDIRECTS = 2;
 const MAX_HTML_BYTES = 300 * 1024;
-const FETCH_TIMEOUT_MS = 5000;
+const FETCH_TIMEOUT_MS = 3500;
 
 const BLOCKED_BOT_TITLE_PATTERN =
   /^(just a moment|attention required|access denied|robot check|are you a robot|403 forbidden|404 not found|page not found|security check|captcha|verify you are human|blocked|cloudflare)/i;

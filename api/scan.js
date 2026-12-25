@@ -30,6 +30,20 @@ function getExaApiKey() {
 const FREE_SCAN_LIMIT = 3;
 const MAX_ASKING_PRICE = 100_000_000; // sanity ceiling against fat-fingered input, not a real-world price cap
 
+function withTimeout(promise, ms, label) {
+  let timer;
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => {
+      timer = setTimeout(() => {
+        const err = new Error(`${label} timed out after ${ms}ms`);
+        err.isTimeout = true;
+        reject(err);
+      }, ms);
+    }),
+  ]).finally(() => clearTimeout(timer));
+}
+
 // ---------- Real, user-facing scan limit (also serves as basic abuse protection) ----------
 // Counts ONLY 'check'/'best' rows — deliberately separate from identify.js's
 // own, quiet ceiling on the identify step (see api/_lib/ipLimit.js and the
@@ -961,13 +975,17 @@ Respond with ONLY valid JSON, no markdown fences, no extra commentary, in exactl
       return res.status(500).json({ error: 'GEMINI_API_KEY is not configured on the server.' });
     }
 
-    const verdictInteraction = await ai.interactions.create({
-      model: 'gemini-3.5-flash-lite',
-      input: verdictPrompt,
-      generation_config: { thinking_level: 'medium' },
-      response_format: { type: 'text', mime_type: 'application/json' },
-      store: false,
-    });
+    const verdictInteraction = await withTimeout(
+      ai.interactions.create({
+        model: 'gemini-3.5-flash-lite',
+        input: verdictPrompt,
+        generation_config: { thinking_level: 'medium' },
+        response_format: { type: 'text', mime_type: 'application/json' },
+        store: false,
+      }),
+      28_000,
+      'Scan verdict'
+    );
 
     let parsed;
     try {
@@ -1135,6 +1153,9 @@ Respond with ONLY valid JSON, no markdown fences, no extra commentary, in exactl
     return res.status(200).json(parsed);
   } catch (err) {
     console.error('scan.js error:', err);
+    if (err?.isTimeout) {
+      return res.status(504).json({ error: 'Checking live prices took too long — please try again.' });
+    }
     if (err?.status === 429) {
       return res
         .status(429)
