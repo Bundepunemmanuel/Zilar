@@ -16,6 +16,7 @@ const state = {
   selectedVersion: null, // the chosen version_candidates entry, wizard answers folded in
   flowTotal: 0, // step-indicator total, estimated once at identify time (see proceedAfterIdentify)
   flowStep: 0,
+  activeDashboardScan: null,
 };
 
 const MAX_IMAGE_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB, matches the message shown to the user
@@ -136,9 +137,11 @@ const els = {
   dashboardSubmittedList: document.getElementById('dashboardSubmittedList'),
   dashboardItemPanel: document.getElementById('dashboardItemPanel'),
   dashboardItemBackBtn: document.getElementById('dashboardItemBackBtn'),
+  dashboardItemPhoto: document.getElementById('dashboardItemPhoto'),
   dashboardItemProduct: document.getElementById('dashboardItemProduct'),
   dashboardItemMeta: document.getElementById('dashboardItemMeta'),
   dashboardItemVerdictLine: document.getElementById('dashboardItemVerdictLine'),
+  dashboardRecheckBtn: document.getElementById('dashboardRecheckBtn'),
   dashboardItemSpecsSection: document.getElementById('dashboardItemSpecsSection'),
   dashboardItemSpecsList: document.getElementById('dashboardItemSpecsList'),
   dashboardItemListingsSection: document.getElementById('dashboardItemListingsSection'),
@@ -1032,22 +1035,31 @@ async function runFinalScan() {
       : `Checking live prices for ${resolvedProductName}…`;
 
   try {
+    const authHeader = await getAuthHeader();
+    const isSignedIn = Boolean(authHeader.Authorization);
+    const payload = {
+      productName: resolvedProductName,
+      brand: resolvedBrand,
+      specifications: version?.specifications || [],
+      searchQuery: version?.search_query || resolvedProductName,
+      askingPrice: mode === 'check' ? state.pendingAskingPrice : undefined,
+      currency: state.pendingCurrency,
+      city: state.location?.city,
+      country: state.location?.country,
+      mode,
+      identificationConfidence: identification.identification_confidence,
+      uncertaintyReason: identification.uncertainty_reason,
+    };
+    // Only send the resized photo for storage when signed in (private per-user bucket).
+    if (isSignedIn && state.photoBase64 && state.photoMimeType) {
+      payload.photoBase64 = state.photoBase64;
+      payload.photoMimeType = state.photoMimeType;
+    }
+
     const res = await fetch('/api/scan', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...(await getAuthHeader()) },
-      body: JSON.stringify({
-        productName: resolvedProductName,
-        brand: resolvedBrand,
-        specifications: version?.specifications || [],
-        searchQuery: version?.search_query || resolvedProductName,
-        askingPrice: mode === 'check' ? state.pendingAskingPrice : undefined,
-        currency: state.pendingCurrency,
-        city: state.location?.city,
-        country: state.location?.country,
-        mode,
-        identificationConfidence: identification.identification_confidence,
-        uncertaintyReason: identification.uncertainty_reason,
-      }),
+      headers: { 'Content-Type': 'application/json', ...authHeader },
+      body: JSON.stringify(payload),
     });
 
     const data = await res.json();
@@ -1873,8 +1885,27 @@ const DASHBOARD_VERDICT_LABELS = {
 };
 
 function openDashboardItem(scan) {
+  state.activeDashboardScan = scan;
   els.dashboardListPanel.hidden = true;
   els.dashboardItemPanel.hidden = false;
+
+  if (els.dashboardItemPhoto) {
+    els.dashboardItemPhoto.hidden = true;
+    els.dashboardItemPhoto.removeAttribute('src');
+    if (scan.photo_path && supabaseClient) {
+      const requestedScanId = scan.id;
+      supabaseClient.storage
+        .from('scan-photos')
+        .createSignedUrl(scan.photo_path, 3600)
+        .then(({ data, error }) => {
+          if (error || !data?.signedUrl) return;
+          if (state.activeDashboardScan?.id !== requestedScanId) return;
+          els.dashboardItemPhoto.src = data.signedUrl;
+          els.dashboardItemPhoto.hidden = false;
+        })
+        .catch(() => {});
+    }
+  }
 
   els.dashboardItemProduct.textContent = scan.brand ? `${scan.brand} · ${scan.product_name}` : scan.product_name;
 
@@ -2050,9 +2081,57 @@ if (supabaseClient) {
   });
 
   els.dashboardItemBackBtn.addEventListener('click', () => {
+    state.activeDashboardScan = null;
     els.dashboardItemPanel.hidden = true;
     els.dashboardListPanel.hidden = false;
   });
+
+  if (els.dashboardRecheckBtn) {
+    els.dashboardRecheckBtn.addEventListener('click', async () => {
+      const scan = state.activeDashboardScan;
+      if (!scan) return;
+      if (!hasScansLeft()) {
+        showLockedView();
+        return;
+      }
+
+      // Skip /api/identify completely and re-run a fresh live /api/scan using
+      // the saved product metadata, clearing any unrelated photo in state.
+      state.photoBase64 = null;
+      state.photoMimeType = null;
+      state.photoFileSizeBytes = null;
+
+      const recheckMode =
+        scan.mode === 'check' && scan.asking_price != null && Number(scan.asking_price) > 0
+          ? 'check'
+          : 'best';
+      state.pendingMode = recheckMode;
+      state.pendingAskingPrice = recheckMode === 'check' ? Number(scan.asking_price) : null;
+      state.pendingCurrency = scan.currency || els.currencySelect.value || 'USD';
+
+      const baseQuery = [scan.brand, scan.product_name].filter(Boolean).join(' ').trim() || scan.product_name;
+      state.identification = {
+        product_name: scan.product_name,
+        brand: scan.brand || null,
+        identification_caveat: null,
+        identification_confidence: scan.identification_confidence || 'confirmed',
+        uncertainty_reason: scan.uncertainty_reason || null,
+        identification_confidence_note: null,
+        version_candidates: [],
+      };
+      state.selectedVersion = {
+        id: 'recheck',
+        label: scan.product_name,
+        product_name: scan.product_name,
+        brand: scan.brand || null,
+        search_query: baseQuery,
+        specifications: Array.isArray(scan.specifications) ? scan.specifications : [],
+      };
+
+      track('recheck_from_history', { mode: recheckMode });
+      await runFinalScan();
+    });
+  }
 
   // Fires on every future login/logout/token-refresh.
   supabaseClient.auth.onAuthStateChange((_event, session) => {

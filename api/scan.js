@@ -10,6 +10,7 @@ import {
 } from './_lib/sanitize.js';
 import { recordScanResult } from './_lib/scanHistory.js';
 import { getUserIdFromRequest } from './_lib/auth.js';
+import { resolveCanonicalProductId } from './_lib/canonicalProduct.js';
 
 function getAiClient() {
   const apiKey = process.env.GEMINI_API_KEY;
@@ -781,6 +782,8 @@ export default async function handler(req, res) {
       // wiring is added, with zero further backend changes needed.
       identificationConfidence,
       uncertaintyReason,
+      photoBase64,
+      photoMimeType,
     } = req.body || {};
 
     // Same defensive clamping as everything else in this body: never trust
@@ -1077,20 +1080,28 @@ Respond with ONLY valid JSON, no markdown fences, no extra commentary, in exactl
       .filter(Number.isFinite);
     const bestPriceForHistory = historyPrices.length ? Math.min(...historyPrices) : null;
 
+    const canonicalProductId = await resolveCanonicalProductId({
+      productName: safeProductName,
+      brand: safeBrand,
+      incrementScanCount: true,
+    });
+    parsed.product_id = canonicalProductId;
+
     // Only recorded on success — a failed scan never reaches this line.
     // userId was already resolved at the top of the handler (needed early
     // for the quota check above), so it's just reused here, not re-fetched.
     await recordScan({ ipHash, userId, mode: scanMode });
 
-    // Fire-and-forget in spirit (see recordScanResult's own error handling)
-    // but awaited here so a Vercel serverless function doesn't get frozen
-    // mid-write the instant the response below is sent.
+    // Awaited so a Vercel serverless function doesn't get frozen mid-write.
+    // Photo storage runs ONLY when userId is present (private per-user bucket)
+    // and never touches identification_cache.
     await recordScanResult({
       ipHash,
       userId,
       mode: scanMode,
       productName: safeProductName,
       brand: safeBrand,
+      productId: canonicalProductId,
       identificationConfidence: safeIdentificationConfidence,
       uncertaintyReason: safeUncertaintyReason,
       specifications: safeSpecifications,
@@ -1104,6 +1115,8 @@ Respond with ONLY valid JSON, no markdown fences, no extra commentary, in exactl
       listings: listingsForHistory || [],
       city: city || null,
       country: country || null,
+      photoBase64: userId && typeof photoBase64 === 'string' ? photoBase64 : null,
+      photoMimeType: userId && typeof photoMimeType === 'string' ? photoMimeType : null,
     });
 
     return res.status(200).json(parsed);

@@ -347,9 +347,14 @@
 
       <div class="dashboard-item-panel" id="dashboardItemPanel" hidden>
         <button class="text-link text-link--small dashboard-item-back" id="dashboardItemBackBtn" type="button">&larr; Back to list</button>
+        <img id="dashboardItemPhoto" class="result-photo" alt="Saved scan photo" hidden />
         <h2 class="dashboard-item-product" id="dashboardItemProduct"></h2>
         <p class="dashboard-item-meta" id="dashboardItemMeta"></p>
         <p class="dashboard-item-verdict" id="dashboardItemVerdictLine"></p>
+
+        <div class="dashboard-item-actions">
+          <button class="primary-btn" id="dashboardRecheckBtn" type="button">Re-check this item's price</button>
+        </div>
 
         <div class="specs-section" id="dashboardItemSpecsSection" hidden>
           <p class="specs-section-header">Specifications</p>

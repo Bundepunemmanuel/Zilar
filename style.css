@@ -1683,7 +1683,11 @@ body {
   padding: 14px 16px;
   font-size: 0.9375rem;
   font-weight: 600;
-  margin: 0 0 18px;
+  margin: 0 0 14px;
+}
+
+.dashboard-item-actions {
+  margin: 0 0 20px;
 }
 
 .dashboard-item-listings-list {

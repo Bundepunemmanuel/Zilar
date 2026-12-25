@@ -1,6 +1,7 @@
 import { getSupabaseClient } from './_lib/supabase.js';
 import { hashIp, getModeCount, recordEvent } from './_lib/ipLimit.js';
 import { getUserIdFromRequest } from './_lib/auth.js';
+import { resolveCanonicalProductId } from './_lib/canonicalProduct.js';
 
 const memoryPrices = [];
 
@@ -105,10 +106,16 @@ export default async function handler(req, res) {
     }
 
     const { flagged, flagReason } = detectOutlier(priceNum, fairPriceLow, fairPriceHigh);
+    const productId = await resolveCanonicalProductId({
+      productName,
+      brand: brand || null,
+      incrementScanCount: false,
+    });
 
     const row = {
       product_name: productName,
       brand: brand || null,
+      product_id: productId,
       price_paid: priceNum,
       currency,
       city: city || null,
