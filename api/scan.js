@@ -19,8 +19,12 @@ function getAiClient() {
     httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
   });
 }
-const TAVILY_API_KEY = process.env.TAVILY_API_KEY;
-const EXA_API_KEY = process.env.EXA_API_KEY;
+function getTavilyApiKey() {
+  return process.env.TAVILY_API_KEY;
+}
+function getExaApiKey() {
+  return process.env.EXA_API_KEY;
+}
 
 const FREE_SCAN_LIMIT = 3;
 const MAX_ASKING_PRICE = 100_000_000; // sanity ceiling against fat-fingered input, not a real-world price cap
@@ -117,12 +121,13 @@ const SHOPPING_DOMAINS = [
   'jdsports.com', 'ikea.com', 'abebooks.com', 'reverb.com', 'discogs.com',
 ];
 
-async function searchTavily(query) {
+async function searchTavily(query, apiKey) {
   const res = await fetch('https://api.tavily.com/search', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
+    signal: AbortSignal.timeout(8000),
     body: JSON.stringify({
-      api_key: TAVILY_API_KEY,
+      api_key: apiKey,
       query,
       max_results: 8,
       include_images: true,
@@ -130,6 +135,9 @@ async function searchTavily(query) {
       include_domains_mode: 'prefer', // bias toward these domains without excluding the rest of the web
     }),
   });
+  if (!res.ok) {
+    throw new Error(`Tavily HTTP ${res.status}`);
+  }
   const data = await res.json();
   const results = Array.isArray(data.results) ? data.results : [];
   return results.map((r) => ({
@@ -145,16 +153,20 @@ async function searchTavily(query) {
 // called after Tavily has already failed or returned nothing. Restricting it
 // too would risk a double-empty result on exactly the requests where
 // falling back to a second provider was supposed to help.
-async function searchExa(query) {
+async function searchExa(query, apiKey) {
   const res = await fetch('https://api.exa.ai/search', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'x-api-key': EXA_API_KEY },
+    headers: { 'Content-Type': 'application/json', 'x-api-key': apiKey },
+    signal: AbortSignal.timeout(8000),
     body: JSON.stringify({
       query,
       numResults: 8,
       contents: { text: { maxCharacters: 800 } },
     }),
   });
+  if (!res.ok) {
+    throw new Error(`Exa HTTP ${res.status}`);
+  }
   const data = await res.json();
   const results = Array.isArray(data.results) ? data.results : [];
   return results.map((r) => ({
@@ -166,19 +178,21 @@ async function searchExa(query) {
 }
 
 async function searchWithFallback(query) {
-  if (TAVILY_API_KEY) {
+  const tavilyKey = getTavilyApiKey();
+  if (tavilyKey) {
     try {
-      const results = await searchTavily(query);
+      const results = await searchTavily(query, tavilyKey);
       if (results.length > 0) return results;
     } catch (e) {
-      console.error('Tavily search failed, falling back to Exa:', e);
+      console.error('Tavily search failed, falling back to Exa:', e?.message || e);
     }
   }
-  if (EXA_API_KEY) {
+  const exaKey = getExaApiKey();
+  if (exaKey) {
     try {
-      return await searchExa(query);
+      return await searchExa(query, exaKey);
     } catch (e) {
-      console.error('Exa search also failed:', e);
+      console.error('Exa search also failed:', e?.message || e);
     }
   }
   return [];
@@ -935,30 +949,19 @@ Respond with ONLY valid JSON, no markdown fences, no extra commentary, in exactl
       return res.status(500).json({ error: 'GEMINI_API_KEY is not configured on the server.' });
     }
 
-    const verdictResponse = await ai.models.generateContent({
+    const verdictInteraction = await ai.interactions.create({
       model: 'gemini-3.5-flash-lite',
-      contents: [{ role: 'user', parts: [{ text: verdictPrompt }] }],
-      // Same rationale as identify.js: temperature/topP/topK are ignored
-      // on this model generation, so they're left out entirely rather than
-      // set to a value that silently does nothing. thinkingLevel 'medium'
-      // gives more reasoning budget than this model's 'minimal' default
-      // for judging source quality and writing an honest confidence_basis
-      // — lower than identify.js's 'high' since this step is weighing text
-      // search results, not hunting for small visual details.
-      //
-      // Guaranteed JSON from the API itself — no more manual markdown-fence
-      // stripping needed.
-      config: {
-        thinkingConfig: { thinkingLevel: 'medium' },
-        responseMimeType: 'application/json',
-      },
+      input: verdictPrompt,
+      generation_config: { thinking_level: 'medium' },
+      response_format: { type: 'text', mime_type: 'application/json' },
+      store: false,
     });
 
     let parsed;
     try {
-      parsed = JSON.parse(verdictResponse.text || '{}');
+      parsed = JSON.parse(verdictInteraction.output_text || '{}');
     } catch (e) {
-      console.error('Could not parse verdict response:', verdictResponse.text);
+      console.error('Could not parse verdict response:', verdictInteraction.output_text);
       return res.status(502).json({ error: 'Could not read the pricing result. Try again.' });
     }
 

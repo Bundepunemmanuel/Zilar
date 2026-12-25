@@ -1,0 +1,14 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "buildCommand": "npm run build",
+  "outputDirectory": ".",
+  "functions": {
+    "api/identify.js": {
+      "maxDuration": 60
+    },
+    "api/scan.js": {
+      "maxDuration": 60
+    }
+  }
+}

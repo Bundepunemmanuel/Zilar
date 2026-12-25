@@ -1,0 +1,8 @@
+.git
+.env
+.env.*
+*.sql
+server.js
+README.md
+metadata.json
+public/assets/aistudio

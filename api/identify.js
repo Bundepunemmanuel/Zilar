@@ -223,11 +223,12 @@ export default async function handler(req, res) {
         : null;
     const pass1NoMark = NO_MARK_PATTERN.test(idData.visual_observation || '');
     const needsEscalation =
-      Boolean(idData.is_screenshot_or_overlay) ||
-      !pass1BrandPrinted ||
-      idData.identification_confidence !== 'confirmed' ||
-      pass1NoMark ||
-      sanitizeVersionCandidates(idData.version_candidates).length === 0;
+      sanitizeVersionCandidates(idData.version_candidates).length === 0 ||
+      (hasImage &&
+        (Boolean(idData.is_screenshot_or_overlay) ||
+          !pass1BrandPrinted ||
+          idData.identification_confidence !== 'confirmed' ||
+          pass1NoMark));
 
     if (needsEscalation) {
       const pass2Prompt = buildPass2HeliumPrompt({
@@ -241,7 +242,7 @@ export default async function handler(req, res) {
         const pass2Interaction = await ai.interactions.create({
           model: 'gemini-helium',
           input: buildInput(pass2Prompt),
-          generation_config: { thinking_level: 'high' },
+          generation_config: { thinking_level: 'medium' },
           tools: [{ type: 'google_search' }],
           store: false,
         });
@@ -256,7 +257,7 @@ export default async function handler(req, res) {
           const pass2Fallback = await ai.interactions.create({
             model: 'gemini-helium',
             input: buildInput(pass2Prompt),
-            generation_config: { thinking_level: 'high' },
+            generation_config: { thinking_level: 'medium' },
             response_format: { type: 'text', mime_type: 'application/json' },
             store: false,
           });
