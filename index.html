@@ -47,7 +47,10 @@
           <svg id="themeIconSun" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" hidden><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
         </button>
         <button class="location-chip" id="locationChip" type="button">Detecting location…</button>
-        <button class="account-btn" id="accountBtn" type="button">Sign in</button>
+        <button class="account-btn" id="accountBtn" type="button">
+          <svg id="accountBtnIcon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" hidden><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+          <span id="accountBtnLabel">Sign in</span>
+        </button>
       </div>
     </header>
 
@@ -320,6 +323,27 @@
       <p class="subhead" id="lockedSubhead">Your free checks reset at midnight UTC.</p>
     </section>
 
+    <!-- EMAIL CONFIRMATION (dedicated page for pending signup & confirmed landing) -->
+    <section class="view" id="emailConfirmView" hidden>
+      <div class="email-confirm-card">
+        <div class="email-confirm-icon" id="emailConfirmIcon" aria-hidden="true">
+          <svg id="emailConfirmMailSvg" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>
+          <svg id="emailConfirmCheckSvg" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" hidden><path d="M20 6 9 17l-5-5"/></svg>
+        </div>
+        <h1 class="headline email-confirm-headline" id="emailConfirmTitle">Check your email</h1>
+        <p class="subhead email-confirm-subhead" id="emailConfirmSubhead">We sent a confirmation link to your email address. Open it to finish creating your Zilar account.</p>
+        <p class="email-confirm-address" id="emailConfirmAddress" hidden></p>
+        <p class="email-confirm-hint" id="emailConfirmHint">Didn't get it? Check your spam or promotions folder, or resend below.</p>
+        <p class="inline-error" id="emailConfirmError" hidden></p>
+        <p class="auth-success-message" id="emailConfirmSuccess" hidden></p>
+        <div class="email-confirm-actions">
+          <button class="primary-btn" id="emailConfirmPrimaryBtn" type="button">Resend confirmation email</button>
+          <button class="secondary-btn email-confirm-secondary-btn" id="emailConfirmSecondaryBtn" type="button">Back to sign in</button>
+        </div>
+        <button class="text-link text-link--block" id="emailConfirmHomeBtn" type="button">Back to scanner</button>
+      </div>
+    </section>
+
     <!-- DASHBOARD: unlocked when signed in with Supabase Auth -->
     <section class="view" id="dashboardView" hidden>
       <div class="dashboard-topbar">
@@ -430,7 +454,13 @@
           </div>
           <div class="field-group" id="authPasswordGroup">
             <label for="authPassword" id="authPasswordLabel">Password</label>
-            <input type="password" id="authPassword" autocomplete="current-password" placeholder="••••••••" />
+            <div class="password-input-wrap">
+              <input type="password" id="authPassword" autocomplete="current-password" placeholder="••••••••" />
+              <button type="button" class="password-toggle-btn" id="authPasswordToggleBtn" aria-label="Show password" aria-pressed="false">
+                <svg id="authEyeIcon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>
+                <svg id="authEyeOffIcon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" hidden><path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-6.4 0-10-7-10-7a21.8 21.8 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c6.4 0 10 7 10 7a21.8 21.8 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><path d="M1 1l22 22"/></svg>
+              </button>
+            </div>
             <p class="auth-hint" id="authPasswordHint" hidden>At least 6 characters.</p>
           </div>
           <div class="modal-actions">

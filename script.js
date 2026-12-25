@@ -112,6 +112,8 @@ const els = {
   saveLocationBtn: document.getElementById('saveLocationBtn'),
 
   accountBtn: document.getElementById('accountBtn'),
+  accountBtnIcon: document.getElementById('accountBtnIcon'),
+  accountBtnLabel: document.getElementById('accountBtnLabel'),
 
   authModalBackdrop: document.getElementById('authModalBackdrop'),
   authModalTitle: document.getElementById('authModalTitle'),
@@ -124,12 +126,29 @@ const els = {
   authPasswordGroup: document.getElementById('authPasswordGroup'),
   authPasswordLabel: document.getElementById('authPasswordLabel'),
   authPassword: document.getElementById('authPassword'),
+  authPasswordToggleBtn: document.getElementById('authPasswordToggleBtn'),
+  authEyeIcon: document.getElementById('authEyeIcon'),
+  authEyeOffIcon: document.getElementById('authEyeOffIcon'),
   authPasswordHint: document.getElementById('authPasswordHint'),
   authSubmitBtn: document.getElementById('authSubmitBtn'),
   authCancelBtn: document.getElementById('authCancelBtn'),
   authLinks: document.getElementById('authLinks'),
   authToggleModeBtn: document.getElementById('authToggleModeBtn'),
   authForgotPasswordBtn: document.getElementById('authForgotPasswordBtn'),
+
+  emailConfirmView: document.getElementById('emailConfirmView'),
+  emailConfirmIcon: document.getElementById('emailConfirmIcon'),
+  emailConfirmMailSvg: document.getElementById('emailConfirmMailSvg'),
+  emailConfirmCheckSvg: document.getElementById('emailConfirmCheckSvg'),
+  emailConfirmTitle: document.getElementById('emailConfirmTitle'),
+  emailConfirmSubhead: document.getElementById('emailConfirmSubhead'),
+  emailConfirmAddress: document.getElementById('emailConfirmAddress'),
+  emailConfirmHint: document.getElementById('emailConfirmHint'),
+  emailConfirmError: document.getElementById('emailConfirmError'),
+  emailConfirmSuccess: document.getElementById('emailConfirmSuccess'),
+  emailConfirmPrimaryBtn: document.getElementById('emailConfirmPrimaryBtn'),
+  emailConfirmSecondaryBtn: document.getElementById('emailConfirmSecondaryBtn'),
+  emailConfirmHomeBtn: document.getElementById('emailConfirmHomeBtn'),
 
   dashboardView: document.getElementById('dashboardView'),
   dashboardCloseBtn: document.getElementById('dashboardCloseBtn'),
@@ -193,6 +212,7 @@ function showView(view) {
     els.wizardView,
     els.resultView,
     els.lockedView,
+    els.emailConfirmView,
     els.dashboardView,
   ].forEach((v) => {
     if (v) v.hidden = v !== view;
@@ -1731,12 +1751,35 @@ async function getAuthHeader() {
   }
 }
 
-// ---------- Sign in / sign up / password reset modal ----------
+// ---------- Sign in / sign up / password reset modal & email confirmation page ----------
 
 let authMode = 'login'; // 'login' | 'signup' | 'recovery'
+let emailConfirmState = 'pending'; // 'pending' | 'confirmed'
+let pendingConfirmationEmail = '';
+let resendCooldownTimer = null;
+
+// Capture Supabase redirect params BEFORE createClient() strips the URL hash.
+const initialHashParams = new URLSearchParams(
+  window.location.hash.startsWith('#') ? window.location.hash.slice(1) : ''
+);
+const initialQueryParams = new URLSearchParams(window.location.search);
+const initialAuthType = initialHashParams.get('type') || initialQueryParams.get('type') || '';
+const landedFromEmailConfirmation = initialAuthType === 'signup' || initialAuthType === 'email';
+
+function setPasswordVisibility(visible) {
+  if (!els.authPassword) return;
+  els.authPassword.type = visible ? 'text' : 'password';
+  if (els.authPasswordToggleBtn) {
+    els.authPasswordToggleBtn.setAttribute('aria-pressed', String(visible));
+    els.authPasswordToggleBtn.setAttribute('aria-label', visible ? 'Hide password' : 'Show password');
+  }
+  if (els.authEyeIcon) els.authEyeIcon.hidden = visible;
+  if (els.authEyeOffIcon) els.authEyeOffIcon.hidden = !visible;
+}
 
 function setAuthMode(mode) {
   authMode = mode;
+  setPasswordVisibility(false);
   if (els.authEmailGroup) els.authEmailGroup.hidden = mode === 'recovery';
   if (els.authLinks) els.authLinks.hidden = mode === 'recovery';
   if (els.authPasswordHint) els.authPasswordHint.hidden = mode === 'login';
@@ -1783,17 +1826,126 @@ function openAuthModal(mode = 'login') {
 }
 
 function closeAuthModal() {
+  setPasswordVisibility(false);
   els.authModalBackdrop.hidden = true;
+}
+
+function clearResendCooldown() {
+  if (resendCooldownTimer) {
+    clearInterval(resendCooldownTimer);
+    resendCooldownTimer = null;
+  }
+}
+
+function startResendCooldown(seconds = 30) {
+  clearResendCooldown();
+  if (!els.emailConfirmPrimaryBtn) return;
+  let remaining = seconds;
+  els.emailConfirmPrimaryBtn.disabled = true;
+  els.emailConfirmPrimaryBtn.textContent = `Resend in ${remaining}s`;
+  resendCooldownTimer = setInterval(() => {
+    remaining -= 1;
+    if (remaining <= 0) {
+      clearResendCooldown();
+      if (emailConfirmState === 'pending') {
+        els.emailConfirmPrimaryBtn.disabled = false;
+        els.emailConfirmPrimaryBtn.textContent = 'Resend confirmation email';
+      }
+    } else if (emailConfirmState === 'pending') {
+      els.emailConfirmPrimaryBtn.textContent = `Resend in ${remaining}s`;
+    }
+  }, 1000);
+}
+
+function showEmailConfirmPending(email) {
+  emailConfirmState = 'pending';
+  pendingConfirmationEmail = email || '';
+  clearResendCooldown();
+  closeAuthModal();
+  if (els.emailConfirmIcon) els.emailConfirmIcon.classList.remove('email-confirm-icon--confirmed');
+  if (els.emailConfirmMailSvg) els.emailConfirmMailSvg.hidden = false;
+  if (els.emailConfirmCheckSvg) els.emailConfirmCheckSvg.hidden = true;
+  if (els.emailConfirmTitle) els.emailConfirmTitle.textContent = 'Check your email';
+  if (els.emailConfirmSubhead) {
+    els.emailConfirmSubhead.textContent =
+      'We sent a confirmation link to activate your Zilar account. Tap it to verify your email.';
+  }
+  if (els.emailConfirmAddress) {
+    els.emailConfirmAddress.textContent = pendingConfirmationEmail;
+    els.emailConfirmAddress.hidden = !pendingConfirmationEmail;
+  }
+  if (els.emailConfirmHint) {
+    els.emailConfirmHint.textContent = "Didn't receive it? Check your spam or promotions folder, or resend below.";
+    els.emailConfirmHint.hidden = false;
+  }
+  if (els.emailConfirmError) clearInlineError(els.emailConfirmError);
+  if (els.emailConfirmSuccess) els.emailConfirmSuccess.hidden = true;
+  if (els.emailConfirmPrimaryBtn) {
+    els.emailConfirmPrimaryBtn.disabled = false;
+    els.emailConfirmPrimaryBtn.textContent = 'Resend confirmation email';
+  }
+  if (els.emailConfirmSecondaryBtn) {
+    els.emailConfirmSecondaryBtn.textContent = 'Back to sign in';
+    els.emailConfirmSecondaryBtn.hidden = false;
+  }
+  if (els.emailConfirmHomeBtn) els.emailConfirmHomeBtn.hidden = false;
+  showView(els.emailConfirmView);
+}
+
+function showEmailConfirmed(email) {
+  emailConfirmState = 'confirmed';
+  clearResendCooldown();
+  closeAuthModal();
+  if (els.emailConfirmIcon) els.emailConfirmIcon.classList.add('email-confirm-icon--confirmed');
+  if (els.emailConfirmMailSvg) els.emailConfirmMailSvg.hidden = true;
+  if (els.emailConfirmCheckSvg) els.emailConfirmCheckSvg.hidden = false;
+  if (els.emailConfirmTitle) els.emailConfirmTitle.textContent = 'Email confirmed';
+  if (els.emailConfirmSubhead) {
+    els.emailConfirmSubhead.textContent =
+      'Your Zilar account is ready. Your scan history and submitted prices will sync across devices.';
+  }
+  if (els.emailConfirmAddress) {
+    els.emailConfirmAddress.textContent = email || '';
+    els.emailConfirmAddress.hidden = !email;
+  }
+  if (els.emailConfirmHint) els.emailConfirmHint.hidden = true;
+  if (els.emailConfirmError) clearInlineError(els.emailConfirmError);
+  if (els.emailConfirmSuccess) els.emailConfirmSuccess.hidden = true;
+  if (els.emailConfirmPrimaryBtn) {
+    els.emailConfirmPrimaryBtn.disabled = false;
+    els.emailConfirmPrimaryBtn.textContent = 'Open my dashboard';
+  }
+  if (els.emailConfirmSecondaryBtn) {
+    els.emailConfirmSecondaryBtn.textContent = 'Start scanning';
+    els.emailConfirmSecondaryBtn.hidden = false;
+  }
+  if (els.emailConfirmHomeBtn) els.emailConfirmHomeBtn.hidden = true;
+  showView(els.emailConfirmView);
 }
 
 function updateAccountButton(session) {
   if (!supabaseClient || !els.accountBtn) return;
   els.accountBtn.hidden = false;
   if (session?.user) {
-    const label = session.user.email || 'Account';
-    els.accountBtn.textContent = label.length > 18 ? label.slice(0, 16) + '…' : label;
+    els.accountBtn.classList.add('account-btn--signed-in');
+    els.accountBtn.setAttribute('aria-label', 'Open dashboard');
+    els.accountBtn.title = session.user.email ? `Open dashboard (${session.user.email})` : 'Open dashboard';
+    if (els.accountBtnIcon) els.accountBtnIcon.hidden = false;
+    if (els.accountBtnLabel) {
+      els.accountBtnLabel.textContent = 'Dashboard';
+    } else {
+      els.accountBtn.textContent = 'Dashboard';
+    }
   } else {
-    els.accountBtn.textContent = 'Sign in';
+    els.accountBtn.classList.remove('account-btn--signed-in');
+    els.accountBtn.setAttribute('aria-label', 'Sign in');
+    els.accountBtn.removeAttribute('title');
+    if (els.accountBtnIcon) els.accountBtnIcon.hidden = true;
+    if (els.accountBtnLabel) {
+      els.accountBtnLabel.textContent = 'Sign in';
+    } else {
+      els.accountBtn.textContent = 'Sign in';
+    }
   }
 }
 
@@ -2107,6 +2259,61 @@ function wireAccountAndDashboard() {
 
   els.authToggleModeBtn.addEventListener('click', () => setAuthMode(authMode === 'login' ? 'signup' : 'login'));
 
+  if (els.authPasswordToggleBtn) {
+    els.authPasswordToggleBtn.addEventListener('click', () => {
+      setPasswordVisibility(els.authPassword.type === 'password');
+    });
+  }
+
+  if (els.emailConfirmPrimaryBtn) {
+    els.emailConfirmPrimaryBtn.addEventListener('click', async () => {
+      if (emailConfirmState === 'confirmed') {
+        openDashboard();
+        return;
+      }
+      if (!pendingConfirmationEmail) {
+        showInlineError(els.emailConfirmError, 'Go back to sign up and enter your email first.');
+        return;
+      }
+      clearInlineError(els.emailConfirmError);
+      els.emailConfirmSuccess.hidden = true;
+      els.emailConfirmPrimaryBtn.disabled = true;
+      try {
+        const { error } = await supabaseClient.auth.resend({
+          type: 'signup',
+          email: pendingConfirmationEmail,
+          options: { emailRedirectTo: window.location.origin },
+        });
+        if (error) throw error;
+        els.emailConfirmSuccess.textContent = 'Confirmation email sent again. Check your inbox.';
+        els.emailConfirmSuccess.hidden = false;
+        startResendCooldown(30);
+      } catch (err) {
+        els.emailConfirmPrimaryBtn.disabled = false;
+        showInlineError(els.emailConfirmError, err.message || 'Could not resend confirmation email.');
+      }
+    });
+  }
+
+  if (els.emailConfirmSecondaryBtn) {
+    els.emailConfirmSecondaryBtn.addEventListener('click', () => {
+      clearResendCooldown();
+      if (emailConfirmState === 'confirmed') {
+        showView(hasScansLeft() ? els.scanView : els.lockedView);
+      } else {
+        showView(hasScansLeft() ? els.scanView : els.lockedView);
+        openAuthModal('login');
+      }
+    });
+  }
+
+  if (els.emailConfirmHomeBtn) {
+    els.emailConfirmHomeBtn.addEventListener('click', () => {
+      clearResendCooldown();
+      showView(hasScansLeft() ? els.scanView : els.lockedView);
+    });
+  }
+
   els.authForgotPasswordBtn.addEventListener('click', async () => {
     const email = els.authEmail.value.trim();
     if (!email) {
@@ -2165,7 +2372,11 @@ function wireAccountAndDashboard() {
 
     try {
       if (authMode === 'signup') {
-        const { data, error } = await supabaseClient.auth.signUp({ email, password });
+        const { data, error } = await supabaseClient.auth.signUp({
+          email,
+          password,
+          options: { emailRedirectTo: window.location.origin },
+        });
         if (error) throw error;
         if (data.session) {
           // Email confirmation is off for this project — signed in immediately.
@@ -2174,11 +2385,9 @@ function wireAccountAndDashboard() {
           closeAuthModal();
           openDashboard();
         } else {
-          // Email confirmation is on — there's no session yet until the
-          // person clicks the link in their inbox.
+          // Email confirmation is on — take the user to the dedicated confirmation page.
           track('account_created_pending_confirmation');
-          els.authSuccessMessage.textContent = 'Check your email to confirm your account, then sign in.';
-          els.authSuccessMessage.hidden = false;
+          showEmailConfirmPending(email);
         }
       } else {
         const { error } = await supabaseClient.auth.signInWithPassword({ email, password });
@@ -2273,11 +2482,24 @@ function wireAccountAndDashboard() {
     });
   }
 
+  let confirmationPageShown = false;
+
   // Fires on login, logout, token-refresh, and password recovery links.
   supabaseClient.auth.onAuthStateChange((event, session) => {
     updateAccountButton(session);
     if (event === 'PASSWORD_RECOVERY') {
       openAuthModal('recovery');
+    } else if (
+      landedFromEmailConfirmation &&
+      !confirmationPageShown &&
+      (event === 'SIGNED_IN' || event === 'INITIAL_SESSION') &&
+      session?.user
+    ) {
+      confirmationPageShown = true;
+      showEmailConfirmed(session.user.email);
+      if (window.location.hash) {
+        history.replaceState(null, '', window.location.pathname + window.location.search);
+      }
     }
   });
 
@@ -2285,6 +2507,13 @@ function wireAccountAndDashboard() {
     updateAccountButton(data?.session);
     if (data?.session?.user) {
       refreshScanStatus();
+      if (landedFromEmailConfirmation && !confirmationPageShown) {
+        confirmationPageShown = true;
+        showEmailConfirmed(data.session.user.email);
+        if (window.location.hash) {
+          history.replaceState(null, '', window.location.pathname + window.location.search);
+        }
+      }
     }
   });
 }
