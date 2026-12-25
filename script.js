@@ -37,6 +37,7 @@ const els = {
   textDescWrap: document.getElementById('textDescWrap'),
   textDesc: document.getElementById('textDesc'),
   askingPrice: document.getElementById('askingPrice'),
+  askingPriceSymbol: document.getElementById('askingPriceSymbol'),
   currencySelect: document.getElementById('currencySelect'),
   intentSelector: document.getElementById('intentSelector'),
   intentCheckBtn: document.getElementById('intentCheckBtn'),
@@ -49,6 +50,8 @@ const els = {
   scansLeftNote: document.getElementById('scansLeftNote'),
 
   scanView: document.getElementById('scanView'),
+  scanHeadline: document.getElementById('scanHeadline'),
+  scanHeroMeta: document.getElementById('scanHeroMeta'),
   scanRetryMessage: document.getElementById('scanRetryMessage'),
   scanErrorMessage: document.getElementById('scanErrorMessage'),
   logPriceError: document.getElementById('logPriceError'),
@@ -505,6 +508,7 @@ function ensureCurrencyOption(code) {
     els.currencySelect.appendChild(opt);
   }
   els.currencySelect.value = normalized;
+  syncAskingPriceInput(normalized);
   return true;
 }
 
@@ -1322,6 +1326,41 @@ const CURRENCY_SYMBOLS = {
   AUD: 'A$', JPY: '¥', CNY: 'CN¥', SGD: 'S$', HKD: 'HK$', BRL: 'R$', MXN: 'MX$', TRY: '₺',
   PKR: '₨', BDT: '৳', PHP: '₱', IDR: 'Rp', THB: '฿', KRW: '₩', NZD: 'NZ$', PLN: 'zł', SEK: 'kr',
 };
+
+const PRICE_PLACEHOLDERS = {
+  NGN: 'e.g. 45,000',
+  KES: 'e.g. 6,500',
+  GHS: 'e.g. 750',
+  ZAR: 'e.g. 1,200',
+  INR: 'e.g. 4,500',
+  JPY: 'e.g. 7,500',
+  KRW: 'e.g. 65,000',
+  XOF: 'e.g. 30,000',
+  XAF: 'e.g. 30,000',
+  IDR: 'e.g. 750,000',
+  TZS: 'e.g. 120,000',
+  UGX: 'e.g. 180,000',
+  RWF: 'e.g. 65,000',
+  ETB: 'e.g. 6,000',
+};
+
+function syncAskingPriceInput(currencyCode) {
+  const code = (currencyCode || els.currencySelect?.value || 'USD').toUpperCase();
+  const sym = CURRENCY_SYMBOLS[code] || code;
+  if (els.askingPriceSymbol) {
+    els.askingPriceSymbol.textContent = sym;
+    const wrap = els.askingPriceSymbol.closest('.price-input-wrap');
+    if (wrap) wrap.classList.toggle('price-input-wrap--wide', sym.length > 2);
+  }
+  if (els.askingPrice) {
+    els.askingPrice.placeholder = PRICE_PLACEHOLDERS[code] || 'e.g. 49.99';
+  }
+}
+
+if (els.currencySelect) {
+  els.currencySelect.addEventListener('change', () => syncAskingPriceInput(els.currencySelect.value));
+}
+syncAskingPriceInput(els.currencySelect?.value);
 
 function formatMoney(amount, currency) {
   const num = Number(amount);
@@ -2200,6 +2239,11 @@ function updateAccountButton(session) {
   if (els.workspaceTabs) els.workspaceTabs.hidden = !signedIn;
   if (els.settingsSignedInBlock) els.settingsSignedInBlock.hidden = !signedIn;
   if (els.settingsSignedOutBlock) els.settingsSignedOutBlock.hidden = signedIn;
+  if (els.scanHeroMeta) els.scanHeroMeta.hidden = signedIn;
+  if (els.scanHeadline) {
+    els.scanHeadline.textContent = signedIn ? 'Check a price' : "Know if you're overpaying.";
+    els.scanHeadline.classList.toggle('headline--compact', signedIn);
+  }
 
   if (els.accountBtn) {
     // When signed in, navigation lives in the unified workspace tabs below the header.
