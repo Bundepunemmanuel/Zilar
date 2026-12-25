@@ -125,6 +125,7 @@ export async function storeCachedMarketScan({
   condition,
   currency,
   searchQuery,
+  productId = null,
   snapshot,
   fetchedAt = new Date().toISOString(),
 }) {
@@ -143,6 +144,7 @@ export async function storeCachedMarketScan({
     if (oldestKey) memoryMarketCache.delete(oldestKey);
   }
   memoryMarketCache.set(memKey, {
+    product_id: productId || null,
     payload_json: cleanSnapshot,
     fetched_at: fetchedAt,
     hit_count: 0,
@@ -153,19 +155,28 @@ export async function storeCachedMarketScan({
     const supabase = getSupabaseClient();
     if (!supabase) return;
 
-    const { error } = await supabase.from('market_price_cache').upsert(
-      {
-        cache_key: cacheKey,
-        cache_version: cacheVersion,
-        mode: mode === 'best' ? 'best' : 'check',
-        condition: String(condition || 'new'),
-        currency: String(currency || 'USD'),
-        search_query: String(searchQuery || '').slice(0, 200),
-        payload_json: cleanSnapshot,
-        fetched_at: fetchedAt,
-      },
-      { onConflict: 'cache_key,cache_version' }
-    );
+    const baseRow = {
+      cache_key: cacheKey,
+      cache_version: cacheVersion,
+      mode: mode === 'best' ? 'best' : 'check',
+      condition: String(condition || 'new'),
+      currency: String(currency || 'USD'),
+      search_query: String(searchQuery || '').slice(0, 200),
+      payload_json: cleanSnapshot,
+      fetched_at: fetchedAt,
+    };
+
+    const rowWithProduct = productId ? { ...baseRow, product_id: productId } : baseRow;
+    let { error } = await supabase
+      .from('market_price_cache')
+      .upsert(rowWithProduct, { onConflict: 'cache_key,cache_version' });
+
+    if (error && productId && /product_id/i.test(error.message || '')) {
+      const retry = await supabase
+        .from('market_price_cache')
+        .upsert(baseRow, { onConflict: 'cache_key,cache_version' });
+      error = retry.error;
+    }
 
     if (error) {
       console.warn('market_price_cache store error:', error.message);

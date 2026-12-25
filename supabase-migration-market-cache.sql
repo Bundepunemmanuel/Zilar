@@ -19,6 +19,7 @@ create table if not exists market_price_cache (
   condition text not null check (condition in ('new', 'used', 'refurbished')),
   currency text not null,
   search_query text not null,
+  product_id uuid references products(id) on delete set null,
   payload_json jsonb not null,
   hit_count integer not null default 0,
   fetched_at timestamptz not null default now(),
@@ -26,8 +27,14 @@ create table if not exists market_price_cache (
   constraint market_price_cache_key_version_unique unique (cache_key, cache_version)
 );
 
+alter table market_price_cache
+  add column if not exists product_id uuid references products(id) on delete set null;
+
 create index if not exists idx_market_price_cache_lookup
   on market_price_cache (cache_key, cache_version, fetched_at desc);
+
+create index if not exists idx_market_price_cache_product_id
+  on market_price_cache (product_id, fetched_at desc);
 
 -- Server-only access via SUPABASE_SERVICE_KEY (service_role bypasses RLS;
 -- anon/authenticated clients have no direct access).

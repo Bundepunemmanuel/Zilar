@@ -752,6 +752,22 @@ body {
   margin-top: 14px;
 }
 
+.seo-guides-link {
+  text-align: center;
+  margin: 8px 0 0;
+  font-size: 0.8125rem;
+}
+
+.seo-guides-link a {
+  color: var(--text-muted);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.seo-guides-link a:hover {
+  color: var(--text);
+}
+
 /* Elevated trust signal — a small badge near the top, not a sentence
    buried at the bottom of the page after everything else. */
 .trust-badge {

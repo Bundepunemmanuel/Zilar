@@ -19,6 +19,7 @@ const state = {
   flowTotal: 0, // step-indicator total, estimated once at identify time (see proceedAfterIdentify)
   flowStep: 0,
   activeDashboardScan: null,
+  hasExplicitCurrencyParam: false,
 };
 
 const MAX_IMAGE_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB, matches the message shown to the user
@@ -526,7 +527,7 @@ function applyLocation(loc) {
   if (els.settingsLocationValue) {
     els.settingsLocationValue.textContent = fullLabel;
   }
-  if (loc.currency) {
+  if (loc.currency && !state.hasExplicitCurrencyParam) {
     ensureCurrencyOption(loc.currency);
   }
 }
@@ -3368,10 +3369,41 @@ function initPwa() {
   }
 }
 
+function applyDeepLinkPrefill() {
+  const params = new URLSearchParams(window.location.search);
+  const q = (params.get('q') || '').trim();
+  const price = (params.get('price') || '').trim();
+  const currency = (params.get('currency') || '').trim().toUpperCase();
+  const condition = (params.get('condition') || '').trim().toLowerCase();
+  const mode = (params.get('mode') || '').trim().toLowerCase();
+
+  if (!q && !price && !currency && !condition && !mode) return;
+
+  if (mode === 'check' || mode === 'best') {
+    selectIntent(mode);
+  }
+  if (condition === 'new' || condition === 'used' || condition === 'refurbished') {
+    selectCondition(condition);
+  }
+  if (currency && ensureCurrencyOption(currency)) {
+    state.hasExplicitCurrencyParam = true;
+  }
+  if (q) {
+    els.textDesc.value = q;
+    els.textDescWrap.hidden = false;
+    if (els.productLinkWrap) els.productLinkWrap.hidden = true;
+    syncInputModeButtons();
+  }
+  if (price && Number.isFinite(Number(price)) && Number(price) > 0) {
+    els.askingPrice.value = price;
+  }
+}
+
 // ---------- Init ----------
 
 initTheme();
 initPwa();
+applyDeepLinkPrefill();
 detectLocation();
 refreshScanStatus();
 initAuth();

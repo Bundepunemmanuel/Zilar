@@ -52,9 +52,17 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(req.url);
 
-  // Never cache live API responses, auth traffic, or third-party pricing/location calls.
+  // Never cache live API responses, server-rendered SEO price pages, or sitemap/robots.
   if (url.origin !== self.location.origin) return;
-  if (url.pathname.startsWith('/api/')) return;
+  if (
+    url.pathname.startsWith('/api/') ||
+    url.pathname === '/price' ||
+    url.pathname.startsWith('/price/') ||
+    url.pathname === '/sitemap.xml' ||
+    url.pathname === '/robots.txt'
+  ) {
+    return;
+  }
 
   // Navigation requests: network first so updates appear right away, fallback to cached shell offline.
   if (req.mode === 'navigate') {

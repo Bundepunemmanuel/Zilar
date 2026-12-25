@@ -879,6 +879,11 @@ export default async function handler(req, res) {
     const safeSpecifications = sanitizeSpecs(specifications);
     const safeSearchQuery = sanitizeShortText(rawSearchQuery);
     const displayCurrency = sanitizeCurrencyCode(currency, String(currency || 'USD').toUpperCase());
+    const canonicalProductId = await resolveCanonicalProductId({
+      productName: safeProductName,
+      brand: safeBrand,
+      incrementScanCount: true,
+    });
     const cacheKey = buildMarketCacheKey({
       searchQuery: safeSearchQuery,
       condition: safeCondition,
@@ -1050,6 +1055,7 @@ Respond with ONLY valid JSON, no markdown fences, no extra commentary, in exactl
           condition: safeCondition,
           currency: displayCurrency,
           searchQuery: safeSearchQuery,
+          productId: canonicalProductId,
           fetchedAt: generatedAt,
           snapshot: {
             confidence: parsed.confidence,
@@ -1145,12 +1151,6 @@ Respond with ONLY valid JSON, no markdown fences, no extra commentary, in exactl
       .map((s) => parseNumericPrice(s.price))
       .filter(Number.isFinite);
     const bestPriceForHistory = historyPrices.length ? Math.min(...historyPrices) : null;
-
-    const canonicalProductId = await resolveCanonicalProductId({
-      productName: safeProductName,
-      brand: safeBrand,
-      incrementScanCount: true,
-    });
     parsed.product_id = canonicalProductId;
 
     // Only recorded on success — a failed scan never reaches this line.
