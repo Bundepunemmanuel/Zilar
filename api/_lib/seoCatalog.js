@@ -1,7 +1,7 @@
 // Starter catalog of 60 high-demand global products so `/price`, `/price/:slug`,
-// and `/sitemap.xml` have real, useful reference guides on Day 1.
+// and `/sitemap.xml` provide useful global benchmarks on Day 1.
 // Whenever a product is scanned or logged in Supabase (`products`, `market_price_cache`,
-// `crowdsourced_prices`), live database data automatically enriches or overrides these guides.
+// `crowdsourced_prices`), live database data enriches or replaces these reference guides.
 
 export const SEO_STARTER_CATALOG = [
   // Smartphones
@@ -83,20 +83,185 @@ export const SEO_STARTER_BY_SLUG = new Map(SEO_STARTER_CATALOG.map((item) => [it
 
 export const SEO_CURRENCIES = [
   { code: 'USD', symbol: '$', label: 'US Dollar' },
-  { code: 'NGN', symbol: '₦', label: 'Nigerian Naira' },
-  { code: 'GBP', symbol: '£', label: 'British Pound' },
   { code: 'EUR', symbol: '€', label: 'Euro' },
+  { code: 'GBP', symbol: '£', label: 'British Pound' },
   { code: 'CAD', symbol: 'CA$', label: 'Canadian Dollar' },
   { code: 'AUD', symbol: 'A$', label: 'Australian Dollar' },
-  { code: 'INR', symbol: '₹', label: 'Indian Rupee' },
+  { code: 'NGN', symbol: '₦', label: 'Nigerian Naira' },
   { code: 'GHS', symbol: 'GH₵', label: 'Ghanaian Cedi' },
   { code: 'KES', symbol: 'KSh', label: 'Kenyan Shilling' },
   { code: 'ZAR', symbol: 'R', label: 'South African Rand' },
+  { code: 'INR', symbol: '₹', label: 'Indian Rupee' },
 ];
 
 export const SEO_CURRENCY_MAP = new Map(SEO_CURRENCIES.map((c) => [c.code, c]));
 
-// Used only when frankfurter.dev fails or is temporarily unreachable, so price guides stay functional.
+// Category-specific buyer checks and pricing drivers so every guide gives practical,
+// unique advice instead of repetitive boilerplate.
+export const CATEGORY_BUYING_GUIDES = {
+  Smartphones: {
+    group: 'Smartphones',
+    checks: [
+      'Confirm carrier unlock status (avoid locked or financed units) and verify the IMEI is clean.',
+      'Check battery health percentage (aim for 88%+ on used phones) and ensure True Tone / biometrics work.',
+      'Inspect for aftermarket LCD swaps, camera dust, or lingering iCloud / Google FRP activation locks.',
+    ],
+    priceDrivers: 'Storage tier, factory-unlocked vs carrier-locked status, battery health, and regional import/VAT taxes.',
+  },
+  Laptops: {
+    group: 'Laptops & Tablets',
+    checks: [
+      'Match exact CPU generation, RAM, and SSD size—base models and higher-RAM builds often share the same model name.',
+      'Check battery cycle count and screen uniformity for dead pixels, keyboard marks, or hinge wobble.',
+      'Verify there is no corporate MDM (Mobile Device Management) or firmware lock before paying.',
+    ],
+    priceDrivers: 'RAM and SSD upgrades, processor tier, battery wear, and remaining manufacturer warranty.',
+  },
+  Tablets: {
+    group: 'Laptops & Tablets',
+    checks: [
+      'Verify Wi-Fi-only vs Cellular SKU and exact storage capacity in device settings.',
+      'Test touch responsiveness across the full display, speakers, USB-C charging, and stylus pairing if applicable.',
+      'Make sure any previous owner account or Activation Lock has been completely removed.',
+    ],
+    priceDrivers: 'Storage size, cellular radio support, included keyboard/stylus accessories, and display condition.',
+  },
+  Audio: {
+    group: 'Audio',
+    checks: [
+      'Verify the serial number directly in the manufacturer companion app—popular earbuds and headphones are heavily counterfeited.',
+      'Test Active Noise Cancellation, Transparency mode, microphone clarity, and left/right driver balance.',
+      'Check battery drain on both earbuds and charging case, or headband/earpad wear on over-ear sets.',
+    ],
+    priceDrivers: 'Serial authenticity, earpad/battery condition, USB-C vs older port revisions, and original accessories.',
+  },
+  Gaming: {
+    group: 'Gaming',
+    checks: [
+      'Confirm the console connects cleanly online and is not hardware-banned from PlayStation, Xbox, or Nintendo networks.',
+      'Inspect the HDMI port, cooling fan noise under load, and disc drive reading if buying a disc edition.',
+      'Test controllers in system settings for thumbstick drift and trigger resistance.',
+    ],
+    priceDrivers: 'Disc vs digital editions, storage capacity, extra controllers/games, and physical wear.',
+  },
+  Wearables: {
+    group: 'Wearables & Cameras',
+    checks: [
+      'Confirm GPS-only vs GPS + Cellular model, case size (mm), and strap authenticity.',
+      'Check sapphire/glass display scratches, crown/button feedback, and heart-rate/ECG sensors.',
+      'Ensure the watch pairs cleanly with your phone and is unlinked from the seller’s account.',
+    ],
+    priceDrivers: 'Case size and finish (aluminum vs titanium/steel), cellular support, battery health, and strap bundles.',
+  },
+  Cameras: {
+    group: 'Wearables & Cameras',
+    checks: [
+      'Ask for the mechanical shutter count and inspect the sensor/lens glass under bright light for dust or fungus.',
+      'Verify whether the price is body-only or includes the kit lens, batteries, charger, and remote controller.',
+      'Test autofocus speed, stabilization, gimbal calibration (for drones), and memory card slots.',
+    ],
+    priceDrivers: 'Body-only vs lens/fly-more bundles, shutter count, and official regional warranty coverage.',
+  },
+  'Beauty & Home': {
+    group: 'Home & Gear',
+    checks: [
+      'Verify the voltage rating matches your region (110V–120V vs 220V–240V) before buying imported appliances.',
+      'Check serial authenticity on Dyson products and confirm all attachments, filters, and storage case are included.',
+      'Test heating/airflow modes and filter latch cleanliness on used units.',
+    ],
+    priceDrivers: 'Regional voltage compatibility, completeness of attachments, and counterfeit risk on steep discounts.',
+  },
+  Home: {
+    group: 'Home & Gear',
+    checks: [
+      'Confirm regional voltage/plug compatibility and whether manufacturer filters or replacement parts are available locally.',
+      'For cordless vacuums, test battery runtime on Boost/Max mode and inspect motorized brush heads.',
+      'Check seals, heating elements, or non-stick coatings for wear on pre-owned kitchen appliances.',
+    ],
+    priceDrivers: 'Included cleaner heads/baskets, battery condition, and local shipping/import costs on bulky boxes.',
+  },
+  'Power & Tech': {
+    group: 'Home & Gear',
+    checks: [
+      'For power stations, test AC/DC/USB-C output ports and inspect LiFePO4 battery cycle status in the companion app.',
+      'For Starlink kits, confirm the previous owner has released/transferred the hardware on their account before purchase.',
+      'Verify regional AC voltage (110V vs 230V) and original charging cables are included.',
+    ],
+    priceDrivers: 'Account transfer clearance, battery cycle age, regional wattage version, and freight/import duties.',
+  },
+  Tech: {
+    group: 'Home & Gear',
+    checks: [
+      'Confirm exact generation/revision (e.g. USB-C vs Micro-USB, ad-supported vs ad-free Kindle).',
+      'Test wireless pairing, multi-device switching, scroll wheels, and charging speed.',
+      'Watch out for suspiciously cheap third-party clones on popular power banks and mice.',
+    ],
+    priceDrivers: 'Generation updates, capacity/warranty support, and seasonal retailer promotions.',
+  },
+  Sneakers: {
+    group: 'Sneakers & Lifestyle',
+    checks: [
+      'Compare box label fonts, SKU code, insole stitching, and midsole paint lines against verified retail photos.',
+      'Inspect heel drag, toe-box creasing, and sole separation on pre-owned pairs.',
+      'Be cautious of brand-new pairs priced more than 25–30% below standard retail on social marketplaces.',
+    ],
+    priceDrivers: 'Size demand (popular sizes often trade higher), deadstock vs worn condition, and box authenticity.',
+  },
+  Lifestyle: {
+    group: 'Sneakers & Lifestyle',
+    checks: [
+      'Inspect underside stamping, lid threading, and logo engraving to avoid lookalike counterfeits.',
+      'Verify colorways aren’t artificially marked up past current restock prices on brand websites.',
+      'Check stainless interiors for dents or seal damage on used drinkware.',
+    ],
+    priceDrivers: 'Limited-edition colorways, retail restock availability, and shipping markups.',
+  },
+  Default: {
+    group: 'All Categories',
+    checks: [
+      'Match the exact model code, capacity, and included accessories before comparing seller quotes.',
+      'Test all core functions, ports, and battery performance in person or request timestamped video proof.',
+      'Run a live Zilar scan when a seller quote sits 25%+ below or above typical retail to catch fakes or markups.',
+    ],
+    priceDrivers: 'Exact configuration, condition grade, regional tax/import costs, and local retailer stock.',
+  },
+};
+
+export function getCategoryGuide(category) {
+  return CATEGORY_BUYING_GUIDES[category] || CATEGORY_BUYING_GUIDES.Default;
+}
+
+export function deriveRefurbRange(newRange, usedRange) {
+  if (Array.isArray(newRange) && Array.isArray(usedRange)) {
+    const low = Math.round(usedRange[0] + (newRange[0] - usedRange[0]) * 0.45);
+    const high = Math.round(usedRange[1] + (newRange[1] - usedRange[1]) * 0.35);
+    return [Math.min(low, high), Math.max(low, high)];
+  }
+  if (Array.isArray(newRange)) {
+    return [Math.round(newRange[0] * 0.78), Math.round(newRange[1] * 0.85)];
+  }
+  if (Array.isArray(usedRange)) {
+    return [Math.round(usedRange[0] * 1.08), Math.round(usedRange[1] * 1.12)];
+  }
+  return null;
+}
+
+export function buildConciseTitle(productName, currency, hasNativeLocalData) {
+  const cleanName = String(productName || 'Product').trim();
+  const suffix = hasNativeLocalData ? ` Price (${currency}) — Zilar` : ' Price Guide — Zilar';
+  const full = `${cleanName}${suffix}`;
+  if (full.length <= 60) return full;
+
+  const shortSuffix = ' Price — Zilar';
+  const maxNameLen = 60 - shortSuffix.length;
+  const shortened =
+    cleanName.length <= maxNameLen
+      ? cleanName
+      : `${cleanName.slice(0, maxNameLen - 1).trimEnd()}…`;
+  return `${shortened}${shortSuffix}`;
+}
+
+// Used only when frankfurter.dev is temporarily unreachable.
 const FALLBACK_USD_RATES = {
   USD: 1,
   NGN: 1550,
@@ -110,43 +275,78 @@ const FALLBACK_USD_RATES = {
   ZAR: 18.2,
 };
 
-export async function getUsdExchangeRate(targetCurrency) {
-  const code = String(targetCurrency || 'USD').toUpperCase();
-  if (code === 'USD') return 1;
+let fxCache = { rates: null, fetchedAt: 0 };
+const FX_CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour in-memory FX cache
+
+export async function getUsdRatesMap() {
+  if (fxCache.rates && Date.now() - fxCache.fetchedAt < FX_CACHE_TTL_MS) {
+    return fxCache.rates;
+  }
+
+  const codes = SEO_CURRENCIES.map((c) => c.code).filter((c) => c !== 'USD');
+  const nextRates = { ...FALLBACK_USD_RATES };
+
   try {
-    const res = await fetch(`https://api.frankfurter.dev/v2/rate/usd/${code.toLowerCase()}`, {
-      signal: AbortSignal.timeout(3000),
-    });
+    const res = await fetch(
+      `https://api.frankfurter.dev/v2/rates?base=USD&quotes=${codes.join(',')}`,
+      { signal: AbortSignal.timeout(3000) }
+    );
     if (res.ok) {
       const data = await res.json();
-      if (typeof data?.rate === 'number' && data.rate > 0) {
-        return data.rate;
+      if (Array.isArray(data)) {
+        for (const row of data) {
+          const code = String(row?.quote || '').toUpperCase();
+          if (code && typeof row?.rate === 'number' && row.rate > 0) {
+            nextRates[code] = row.rate;
+          }
+        }
+      } else if (data?.rates && typeof data.rates === 'object') {
+        for (const [k, v] of Object.entries(data.rates)) {
+          const code = String(k).toUpperCase();
+          if (typeof v === 'number' && v > 0) {
+            nextRates[code] = v;
+          }
+        }
       }
+      fxCache = { rates: nextRates, fetchedAt: Date.now() };
+      return nextRates;
     }
   } catch {
     // Fall back gracefully below
   }
-  return FALLBACK_USD_RATES[code] || null;
+
+  return nextRates;
+}
+
+export async function getUsdExchangeRate(targetCurrency) {
+  const code = String(targetCurrency || 'USD').toUpperCase();
+  if (code === 'USD') return 1;
+  const map = await getUsdRatesMap();
+  return map[code] || FALLBACK_USD_RATES[code] || null;
 }
 
 export async function getRateToTarget(fromCurrency, toCurrency) {
   const from = String(fromCurrency || 'USD').toUpperCase();
   const to = String(toCurrency || 'USD').toUpperCase();
   if (from === to) return 1;
+
+  const usdMap = await getUsdRatesMap();
+  if (usdMap[from] && usdMap[to]) {
+    return usdMap[to] / usdMap[from];
+  }
+
   try {
-    const res = await fetch(`https://api.frankfurter.dev/v2/rate/${from.toLowerCase()}/${to.toLowerCase()}`, {
-      signal: AbortSignal.timeout(3000),
-    });
+    const res = await fetch(
+      `https://api.frankfurter.dev/v2/rate/${from.toLowerCase()}/${to.toLowerCase()}`,
+      { signal: AbortSignal.timeout(3000) }
+    );
     if (res.ok) {
       const data = await res.json();
       if (typeof data?.rate === 'number' && data.rate > 0) return data.rate;
     }
   } catch {
-    // Fallback ratio via USD approximation
+    // Fall back below
   }
-  const fromUsd = FALLBACK_USD_RATES[from];
-  const toUsd = FALLBACK_USD_RATES[to];
-  if (fromUsd && toUsd) return toUsd / fromUsd;
   return null;
 }
 
