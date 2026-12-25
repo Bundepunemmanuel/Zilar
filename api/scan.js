@@ -11,6 +11,11 @@ import {
 import { recordScanResult } from './_lib/scanHistory.js';
 import { getUserIdFromRequest } from './_lib/auth.js';
 import { resolveCanonicalProductId } from './_lib/canonicalProduct.js';
+import {
+  buildMarketCacheKey,
+  findCachedMarketScan,
+  storeCachedMarketScan,
+} from './_lib/marketCache.js';
 
 function getAiClient() {
   const apiKey = process.env.GEMINI_API_KEY;
@@ -873,37 +878,56 @@ export default async function handler(req, res) {
     const safeBrand = brand ? sanitizeShortText(brand) : null;
     const safeSpecifications = sanitizeSpecs(specifications);
     const safeSearchQuery = sanitizeShortText(rawSearchQuery);
+    const displayCurrency = sanitizeCurrencyCode(currency, String(currency || 'USD').toUpperCase());
+    const cacheKey = buildMarketCacheKey({
+      searchQuery: safeSearchQuery,
+      condition: safeCondition,
+      currency: displayCurrency,
+      mode: scanMode,
+    });
 
-    // ---- Step 1: live web search — Tavily first, Exa only if Tavily fails or is empty ----
-    // Location is deliberately NOT part of the query sent to the search
-    // provider: it's used only for currency (above) and the shipping-cost
-    // caveat (below), never to steer which platforms/pages get searched.
-    //
-    // Both modes use the SAME plain "<item> price <currency>" phrasing —
-    // best mode used to add a literal "best price", but that phrasing is
-    // exactly what comparison-aggregator and SEO-bait pages are written to
-    // rank for, and it demonstrably pushed results away from the item's
-    // actual retail listing in testing (same item, same platform, found
-    // instantly under "price" but came back with nothing under "best
-    // price"). The ranking-by-cheapest-first happens in the verdict prompt
-    // below, not by begging the search query for it.
-    const conditionQueryTerm = safeCondition === 'new' ? '' : `${safeCondition} `;
-    const searchQuery = `${safeSearchQuery} ${conditionQueryTerm}price ${currency}`;
-    const searchResults = await searchWithFallback(searchQuery);
-    const sourceCount = searchResults.length;
+    let parsed = null;
+    let rawSources = [];
+    let rawFairLow = null;
+    let rawFairHigh = null;
+    let rawFairCurrency = displayCurrency;
+    let sourceCount = 0;
+    let generatedAt = new Date().toISOString();
 
-    const sourcesText =
-      sourceCount > 0
-        ? searchResults
-            .map((r, i) => `[${i + 1}] ${r.title}\n${r.content}\nURL: ${r.url}`)
-            .join('\n\n')
-        : 'No live search results were found for this item.';
+    const cachedMarket = await findCachedMarketScan(cacheKey);
+    if (cachedMarket?.snapshot) {
+      const snap = cachedMarket.snapshot;
+      parsed = {
+        confidence: snap.confidence,
+        confidence_basis: snap.confidence_basis,
+        explanation: snap.explanation,
+        notes: snap.notes,
+      };
+      rawSources = snap.raw_sources;
+      rawFairLow = snap.raw_fair_low;
+      rawFairHigh = snap.raw_fair_high;
+      rawFairCurrency = snap.raw_fair_currency || displayCurrency;
+      sourceCount = snap.source_count;
+      generatedAt = cachedMarket.fetchedAt || generatedAt;
+    } else {
+      // ---- Step 1: live web search — Tavily first, Exa only if Tavily fails or is empty ----
+      const conditionQueryTerm = safeCondition === 'new' ? '' : `${safeCondition} `;
+      const searchQuery = `${safeSearchQuery} ${conditionQueryTerm}price ${currency}`;
+      const searchResults = await searchWithFallback(searchQuery);
+      sourceCount = searchResults.length;
 
-    // ---- Step 2: write the result, grounded ONLY in the search results above ----
-    let verdictPrompt;
+      const sourcesText =
+        sourceCount > 0
+          ? searchResults
+              .map((r, i) => `[${i + 1}] ${r.title}\n${r.content}\nURL: ${r.url}`)
+              .join('\n\n')
+          : 'No live search results were found for this item.';
 
-    if (scanMode === 'best') {
-      verdictPrompt = `You are the pricing engine for Zilar, a shopping app that helps users find the best price for something they want to buy.
+      // ---- Step 2: write the result, grounded ONLY in the search results above ----
+      let verdictPrompt;
+
+      if (scanMode === 'best') {
+        verdictPrompt = `You are the pricing engine for Zilar, a shopping app that helps users find the best price for something they want to buy.
 
 Item: ${safeProductName}${safeBrand ? ` (${safeBrand})` : ''}
 Condition: ${conditionLabel}
@@ -935,13 +959,12 @@ Respond with ONLY valid JSON, no markdown fences, no extra commentary, in exactl
   "explanation": string,
   "notes": string
 }`;
-    } else {
-      verdictPrompt = `You are the pricing engine for Zilar, a shopping app that tells users whether an asking price is fair.
+      } else {
+        verdictPrompt = `You are the pricing engine for Zilar, a shopping app that tells users whether an asking price is fair.
 
 Item: ${safeProductName}${safeBrand ? ` (${safeBrand})` : ''}
 Condition: ${conditionLabel}
-Asking price: ${askingPrice} ${currency}
-Location: ${locationLine}
+Currency: ${currency}
 
 Here are real, current web search results about this item or similar listings:
 
@@ -951,8 +974,8 @@ Using ONLY the information above — never invent a price or URL that isn't in t
 1. Set "confidence" to "high" only if multiple distinct results clearly price this exact item, "medium" if results are for similar items or only one exact match, or "insufficient_data" if the results above don't give you anything usable.
 2. Give a one-sentence "confidence_basis" explaining why, referencing how many unique sources you actually found.
 3. If you have enough to estimate one, give a fair-price range as "fair_price_low" and "fair_price_high", PLUS "fair_price_currency": the 3-letter ISO code for whatever currency those two figures are actually computed in. Exclude accessories, replacement parts, and heavily discounted broken/parts listings from the fair-price range. Prioritize listings matching the requested condition (${conditionLabel}) when estimating the range. Do your best to base the range on listings already in ${currency} if you have any; if not, it's fine to compute it from whatever currency your evidence is actually in and report that honestly in "fair_price_currency" rather than mislabeling it as ${currency}. If confidence is "insufficient_data", set fair_price_low and fair_price_high to null — do not guess a range.
-4. List up to 3 cheaper sources FROM THE RESULTS ABOVE ONLY, AT MOST ONE entry per unique URL (never repeat the same URL), excluding accessories/parts and labeling used/refurbished condition in "name" if applicable (e.g. "eBay (Used)"). Each needs "name" (lead with platform or retailer, never a person's name), "price", "source_currency" (3-letter ISO code read from that listing's own text), and the exact "url" given above.
-5. Write a one-sentence "explanation" in plain language describing how you arrived at this — what you compared the asking price against.
+4. List up to 5 representative listings FROM THE RESULTS ABOVE ONLY, sorted CHEAPEST FIRST, AT MOST ONE entry per unique URL (never repeat the same URL), excluding accessories/parts and labeling used/refurbished condition in "name" if applicable (e.g. "eBay (Used)"). Each needs "name" (lead with platform or retailer, never a person's name), "price", "source_currency" (3-letter ISO code read from that listing's own text), and the exact "url" given above.
+5. Write a one-sentence "explanation" in plain language summarizing the live market listings you compared against (do NOT include a specific asking price figure).
 6. Never mention shipping, delivery costs, or the user's location in "notes" — a separate caveat already covers that. Use "notes" only for anything else worth flagging about this result, or leave it as an empty string if nothing else applies.
 
 Use only plain ASCII text in every field.
@@ -968,40 +991,79 @@ Respond with ONLY valid JSON, no markdown fences, no extra commentary, in exactl
   "explanation": string,
   "notes": string
 }`;
-    }
+      }
 
-    const ai = getAiClient();
-    if (!ai) {
-      return res.status(500).json({ error: 'GEMINI_API_KEY is not configured on the server.' });
-    }
+      const ai = getAiClient();
+      if (!ai) {
+        return res.status(500).json({ error: 'GEMINI_API_KEY is not configured on the server.' });
+      }
 
-    const verdictInteraction = await withTimeout(
-      ai.interactions.create({
-        model: 'gemini-3.5-flash-lite',
-        input: verdictPrompt,
-        generation_config: { thinking_level: 'medium' },
-        response_format: { type: 'text', mime_type: 'application/json' },
-        store: false,
-      }),
-      28_000,
-      'Scan verdict'
-    );
+      const verdictInteraction = await withTimeout(
+        ai.interactions.create({
+          model: 'gemini-3.5-flash-lite',
+          input: verdictPrompt,
+          generation_config: { thinking_level: 'medium' },
+          response_format: { type: 'text', mime_type: 'application/json' },
+          store: false,
+        }),
+        28_000,
+        'Scan verdict'
+      );
 
-    let parsed;
-    try {
-      parsed = JSON.parse(verdictInteraction.output_text || '{}');
-    } catch (e) {
-      console.error('Could not parse verdict response:', verdictInteraction.output_text);
-      return res.status(502).json({ error: 'Could not read the pricing result. Try again.' });
-    }
+      try {
+        parsed = JSON.parse(verdictInteraction.output_text || '{}');
+      } catch (e) {
+        console.error('Could not parse verdict response:', verdictInteraction.output_text);
+        return res.status(502).json({ error: 'Could not read the pricing result. Try again.' });
+      }
 
-    // ---- Honesty guards: never let the model report confidence/evidence
-    // that the real search results don't back up ----
-    if (sourceCount === 0) {
-      parsed.confidence = 'insufficient_data';
-      parsed.fair_price_low = null;
-      parsed.fair_price_high = null;
-      parsed.confidence_basis = 'No live listings were found for this item, so a reliable price comparison isn\u2019t possible right now.';
+      if (sourceCount === 0) {
+        parsed.confidence = 'insufficient_data';
+        parsed.fair_price_low = null;
+        parsed.fair_price_high = null;
+        parsed.confidence_basis =
+          'No live listings were found for this item, so a reliable price comparison isn\u2019t possible right now.';
+      }
+
+      const candidateList = scanMode === 'best' ? parsed.sources : parsed.cheaper_sources;
+      rawSources = await enrichMissingThumbnails(
+        dedupeSourcesByUrl(attachImages(sanitizeNames(candidateList), searchResults))
+      );
+
+      rawFairCurrency = sanitizeCurrencyCode(parsed.fair_price_currency, displayCurrency);
+      const parsedLow = parsed.fair_price_low != null ? parseNumericPrice(parsed.fair_price_low) : NaN;
+      const parsedHigh = parsed.fair_price_high != null ? parseNumericPrice(parsed.fair_price_high) : NaN;
+      const fairRangePresent = Number.isFinite(parsedLow) && Number.isFinite(parsedHigh);
+      rawFairLow = fairRangePresent ? parsedLow : null;
+      rawFairHigh = fairRangePresent ? parsedHigh : null;
+      generatedAt = new Date().toISOString();
+
+      // Store raw pre-FX market snapshot ONLY when real usable listings/evidence were found.
+      if (
+        sourceCount > 0 &&
+        parsed.confidence !== 'insufficient_data' &&
+        (rawSources.length > 0 || (rawFairLow != null && rawFairHigh != null))
+      ) {
+        await storeCachedMarketScan({
+          cacheKey,
+          mode: scanMode,
+          condition: safeCondition,
+          currency: displayCurrency,
+          searchQuery: safeSearchQuery,
+          fetchedAt: generatedAt,
+          snapshot: {
+            confidence: parsed.confidence,
+            confidence_basis: sanitizeText(parsed.confidence_basis),
+            explanation: sanitizeText(parsed.explanation),
+            notes: sanitizeText(parsed.notes),
+            source_count: sourceCount,
+            raw_sources: rawSources,
+            raw_fair_low: rawFairLow,
+            raw_fair_high: rawFairHigh,
+            raw_fair_currency: rawFairCurrency,
+          },
+        });
+      }
     }
 
     parsed.product_name = safeProductName;
@@ -1013,62 +1075,40 @@ Respond with ONLY valid JSON, no markdown fences, no extra commentary, in exactl
     parsed.notes = sanitizeText(parsed.notes);
     parsed.mode = scanMode;
     parsed.condition = safeCondition;
-
-    // Data-freshness: this is live at scan time, not cached — but the user
-    // may read the result well after it was generated, so say exactly when
-    // it was fetched rather than imply it's current indefinitely.
-    parsed.generated_at = new Date().toISOString();
-
-    // Shipping caveat: the only place location is allowed to influence the
-    // result, since it was intentionally kept out of the search query above.
+    parsed.generated_at = generatedAt;
     parsed.shipping_caveat = sanitizeText(
       `Prices shown are from general web listings and may not include shipping or delivery costs to ${locationLine}.`
     );
 
-    const displayCurrency = sanitizeCurrencyCode(currency, String(currency || 'USD').toUpperCase());
-
     if (scanMode === 'best') {
-      const withImages = attachImages(sanitizeNames(parsed.sources), searchResults);
       const rates = await getRatesMap(
-        withImages.map((s) => sanitizeCurrencyCode(s.source_currency, displayCurrency)),
+        rawSources.map((s) => sanitizeCurrencyCode(s.source_currency, displayCurrency)),
         displayCurrency
       );
-      const converted = dedupeSourcesByUrl(convertSourcePrices(withImages, displayCurrency, rates));
-      const enriched = await enrichMissingThumbnails(converted);
-      if (enriched.length === 0) {
+      const converted = dedupeSourcesByUrl(convertSourcePrices(rawSources, displayCurrency, rates));
+      if (converted.length === 0) {
         parsed.confidence = 'insufficient_data';
-      } else if (enriched.length === 1 && parsed.confidence === 'high') {
+      } else if (converted.length === 1 && parsed.confidence === 'high') {
         parsed.confidence = 'medium';
       }
-      const { sources, spreadWarning } = flagPriceOutliers(enriched, displayCurrency);
+      const { sources, spreadWarning } = flagPriceOutliers(converted, displayCurrency);
       parsed.sources = sources;
       parsed.price_spread_warning = spreadWarning;
     } else {
-      const fairCurrency = sanitizeCurrencyCode(parsed.fair_price_currency, displayCurrency);
-      const withImages = attachImages(sanitizeNames(parsed.cheaper_sources), searchResults);
-      const neededCurrencies = withImages.map((s) => sanitizeCurrencyCode(s.source_currency, displayCurrency));
-      const parsedLow = parsed.fair_price_low != null ? parseNumericPrice(parsed.fair_price_low) : NaN;
-      const parsedHigh = parsed.fair_price_high != null ? parseNumericPrice(parsed.fair_price_high) : NaN;
-      const fairRangePresent = Number.isFinite(parsedLow) && Number.isFinite(parsedHigh);
-      if (fairRangePresent && fairCurrency !== displayCurrency) neededCurrencies.push(fairCurrency);
+      const neededCurrencies = rawSources.map((s) => sanitizeCurrencyCode(s.source_currency, displayCurrency));
+      const fairRangePresent = rawFairLow != null && rawFairHigh != null;
+      if (fairRangePresent && rawFairCurrency !== displayCurrency) neededCurrencies.push(rawFairCurrency);
       const rates = await getRatesMap(neededCurrencies, displayCurrency);
 
-      // The fair-price range has to be in the SAME unit as the asking price
-      // (already typed in the display currency) before any percent-diff
-      // math means anything. If it isn't already in that currency and a
-      // real conversion rate isn't available, the honest move is
-      // insufficient_data — never silently compare mismatched currencies
-      // the way the old code did (a raw USD figure treated as if it were
-      // already Naira).
-      let fairLow = fairRangePresent ? parsedLow : null;
-      let fairHigh = fairRangePresent ? parsedHigh : null;
-      if (fairRangePresent && fairCurrency !== displayCurrency) {
-        const rate = rates.get(fairCurrency);
+      let fairLow = fairRangePresent ? rawFairLow : null;
+      let fairHigh = fairRangePresent ? rawFairHigh : null;
+      if (fairRangePresent && rawFairCurrency !== displayCurrency) {
+        const rate = rates.get(rawFairCurrency);
         if (rate == null) {
           fairLow = null;
           fairHigh = null;
           parsed.confidence = 'insufficient_data';
-          parsed.confidence_basis = `Found pricing data in ${fairCurrency}, but could not convert it to ${displayCurrency} to compare against your asking price.`;
+          parsed.confidence_basis = `Found pricing data in ${rawFairCurrency}, but could not convert it to ${displayCurrency} to compare against your asking price.`;
         } else {
           fairLow = Math.round(fairLow * rate * 100) / 100;
           fairHigh = Math.round(fairHigh * rate * 100) / 100;
@@ -1077,21 +1117,19 @@ Respond with ONLY valid JSON, no markdown fences, no extra commentary, in exactl
       parsed.fair_price_low = fairLow;
       parsed.fair_price_high = fairHigh;
 
-      // Verdict and percentage are computed here, not by the model.
       const { verdict, percentDiff } = computeVerdict(Number(askingPrice), fairLow, fairHigh);
       parsed.verdict = verdict;
       parsed.verdict_label = VERDICT_LABELS[verdict];
       parsed.percent_diff = percentDiff;
 
       const converted = dedupeSourcesByUrl(
-        convertSourcePrices(withImages, displayCurrency, rates).filter((s) => {
+        convertSourcePrices(rawSources, displayCurrency, rates).filter((s) => {
           if ((s.display_currency || displayCurrency) !== displayCurrency) return true;
           const p = parseNumericPrice(s.price);
           return Number.isFinite(p) && p < Number(askingPrice);
         })
-      );
-      const enriched = await enrichMissingThumbnails(converted);
-      const { sources, spreadWarning } = flagPriceOutliers(enriched, displayCurrency);
+      ).slice(0, 3);
+      const { sources, spreadWarning } = flagPriceOutliers(converted, displayCurrency);
       parsed.cheaper_sources = sources;
       parsed.price_spread_warning = spreadWarning;
     }

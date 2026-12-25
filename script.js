@@ -534,7 +534,7 @@ function applyLocation(loc) {
 async function fetchIpLocation() {
   try {
     const res = await fetch('https://ipwho.is/', { signal: AbortSignal.timeout(4500) });
-    const data = await res.json();
+    const data = await safeParseJsonResponse(res);
     if (data && data.success !== false && (data.city || data.country)) {
       return {
         city: data.city || '',
