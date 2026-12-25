@@ -3,6 +3,14 @@
   "framework": null,
   "buildCommand": "npm run build",
   "outputDirectory": ".",
+  "rewrites": [
+    { "source": "/dashboard", "destination": "/index.html" },
+    { "source": "/history", "destination": "/index.html" },
+    { "source": "/prices", "destination": "/index.html" },
+    { "source": "/submitted", "destination": "/index.html" },
+    { "source": "/settings", "destination": "/index.html" },
+    { "source": "/confirm-email", "destination": "/index.html" }
+  ],
   "functions": {
     "api/identify.js": {
       "maxDuration": 60

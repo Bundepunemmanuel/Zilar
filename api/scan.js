@@ -1095,7 +1095,7 @@ Respond with ONLY valid JSON, no markdown fences, no extra commentary, in exactl
     // Awaited so a Vercel serverless function doesn't get frozen mid-write.
     // Photo storage runs ONLY when userId is present (private per-user bucket)
     // and never touches identification_cache.
-    await recordScanResult({
+    const historyResult = await recordScanResult({
       ipHash,
       userId,
       mode: scanMode,
@@ -1118,6 +1118,8 @@ Respond with ONLY valid JSON, no markdown fences, no extra commentary, in exactl
       photoBase64: userId && typeof photoBase64 === 'string' ? photoBase64 : null,
       photoMimeType: userId && typeof photoMimeType === 'string' ? photoMimeType : null,
     });
+
+    parsed.history_saved = Boolean(userId && historyResult?.saved);
 
     return res.status(200).json(parsed);
   } catch (err) {

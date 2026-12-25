@@ -103,18 +103,40 @@ export async function recordScanResult({
     if (!supabase) {
       memoryScanHistory.push({ ...record, photo_path: null, created_at: new Date().toISOString() });
       if (memoryScanHistory.length > 100) memoryScanHistory.shift();
-      return;
+      return { saved: true, scanId: null };
     }
 
-    const { data, error } = await supabase
-      .from('scans')
-      .insert(record)
-      .select('id')
-      .single();
+    const optionalRetryCols = ['product_id', 'identification_confidence', 'uncertainty_reason'];
+    let insertPayload = { ...record };
+    let data = null;
+    let error = null;
+
+    for (let attempt = 0; attempt <= optionalRetryCols.length; attempt++) {
+      const res = await supabase
+        .from('scans')
+        .insert(insertPayload)
+        .select('id')
+        .single();
+      data = res.data;
+      error = res.error;
+      if (!error) break;
+
+      const msg = String(error.message || '');
+      const isMissingColumn = error.code === 'PGRST204' || error.code === '42703' || /column .* does not exist|could not find the .* column/i.test(msg);
+      if (!isMissingColumn) break;
+
+      const missingCol = optionalRetryCols.find((col) => col in insertPayload && msg.includes(col));
+      if (!missingCol) break;
+
+      console.warn(`scans insert retrying without missing column "${missingCol}":`, msg);
+      const nextPayload = { ...insertPayload };
+      delete nextPayload[missingCol];
+      insertPayload = nextPayload;
+    }
 
     if (error) {
-      console.error('scans insert error:', error);
-      return;
+      console.error('scans insert error:', error.code, error.message);
+      return { saved: false, scanId: null };
     }
 
     if (userId && data?.id && photoBase64 && photoMimeType) {
@@ -126,7 +148,9 @@ export async function recordScanResult({
         photoMimeType,
       });
     }
+    return { saved: true, scanId: data?.id || null };
   } catch (e) {
-    console.error('recordScanResult failed:', e);
+    console.error('recordScanResult failed:', e?.message || e);
+    return { saved: false, scanId: null };
   }
 }

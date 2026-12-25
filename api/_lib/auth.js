@@ -18,7 +18,11 @@ export async function getUserIdFromRequest(req) {
 
   try {
     const { data, error } = await supabase.auth.getUser(token);
-    if (error || !data?.user?.id) return null;
+    if (error) {
+      console.warn('getUserIdFromRequest getUser error:', error.message);
+      return null;
+    }
+    if (!data?.user?.id) return null;
     return data.user.id;
   } catch (err) {
     console.warn('getUserIdFromRequest failed:', err.message);

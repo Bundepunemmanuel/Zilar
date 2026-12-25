@@ -242,7 +242,45 @@ function syncActiveWorkspaceTab(view) {
   });
 }
 
-function showView(view) {
+const VIEW_TO_PATH = new Map([
+  [els.scanView, '/'],
+  [els.lockedView, '/'],
+  [els.historyView, '/history'],
+  [els.submittedView, '/prices'],
+  [els.settingsView, '/settings'],
+  [els.emailConfirmView, '/confirm-email'],
+]);
+
+function normalizeAppPath(pathname) {
+  const clean = (pathname || '/').replace(/\/+$/, '') || '/';
+  if (clean === '/dashboard') return '/history';
+  if (clean === '/submitted') return '/prices';
+  return clean;
+}
+
+function updateBrowserUrlForView(view, { updateUrl = true, replace = false } = {}) {
+  if (!updateUrl) return;
+  const targetPath = VIEW_TO_PATH.get(view);
+  if (!targetPath) return;
+
+  const currentPath = window.location.pathname.replace(/\/+$/, '') || '/';
+  const currentHash = window.location.hash;
+  // Don't erase Supabase auth redirect hashes before auth finishes parsing them.
+  if (currentHash && /access_token=|refresh_token=|type=(signup|email|recovery)/.test(currentHash)) {
+    return;
+  }
+
+  const nextUrl = targetPath + window.location.search;
+  if (currentPath !== targetPath || currentHash === '#') {
+    if (replace) {
+      window.history.replaceState({ path: targetPath }, '', nextUrl);
+    } else {
+      window.history.pushState({ path: targetPath }, '', nextUrl);
+    }
+  }
+}
+
+function showView(view, options = {}) {
   [
     els.scanView,
     els.loadingView,
@@ -258,6 +296,7 @@ function showView(view) {
     if (v) v.hidden = v !== view;
   });
   syncActiveWorkspaceTab(view);
+  updateBrowserUrlForView(view, options);
 }
 
 // ---------- Scan status (real, server-side — not localStorage) ----------
@@ -2228,31 +2267,36 @@ async function loadDashboardData() {
   if (els.dashboardStatSubmitted) els.dashboardStatSubmitted.textContent = '—';
   if (els.dashboardStatLocations) els.dashboardStatLocations.textContent = '—';
 
+  let sessionUserId = null;
   try {
     const { data: sessionData } = await supabaseClient.auth.getSession();
-    const email = sessionData?.session?.user?.email;
-    if (els.dashboardAccountEmail && email) {
-      els.dashboardAccountEmail.textContent = email;
+    const user = sessionData?.session?.user;
+    sessionUserId = user?.id || null;
+    if (els.dashboardAccountEmail && user?.email) {
+      els.dashboardAccountEmail.textContent = user.email;
     }
   } catch {
     // Keep existing email display
   }
 
-  // No explicit .eq('user_id', ...) needed on either query — RLS restricts
-  // both `scans` and `crowdsourced_prices` to the signed-in user's own rows.
+  let scansQuery = supabaseClient
+    .from('scans')
+    .select('*')
+    .order('created_at', { ascending: false })
+    .limit(100);
+  let submittedQuery = supabaseClient
+    .from('crowdsourced_prices')
+    .select('id, product_name, brand, price_paid, currency, city, country, flagged, created_at')
+    .order('created_at', { ascending: false })
+    .limit(100);
+
+  if (sessionUserId) {
+    scansQuery = scansQuery.eq('user_id', sessionUserId);
+    submittedQuery = submittedQuery.eq('user_id', sessionUserId);
+  }
+
   // Run independently so a missing policy on one table never hides the other.
-  const [scansResult, submittedResult] = await Promise.allSettled([
-    supabaseClient
-      .from('scans')
-      .select('*')
-      .order('created_at', { ascending: false })
-      .limit(100),
-    supabaseClient
-      .from('crowdsourced_prices')
-      .select('id, product_name, brand, price_paid, currency, city, country, flagged, created_at')
-      .order('created_at', { ascending: false })
-      .limit(100),
-  ]);
+  const [scansResult, submittedResult] = await Promise.allSettled([scansQuery, submittedQuery]);
 
   if (els.dashboardLoading) els.dashboardLoading.hidden = true;
   if (els.submittedLoading) els.submittedLoading.hidden = true;
@@ -2265,6 +2309,9 @@ async function loadDashboardData() {
     if (els.dashboardStatScans) els.dashboardStatScans.textContent = String(cachedDashboardScans.length);
     if (els.dashboardStatLocations) els.dashboardStatLocations.textContent = String(locationCount);
   } else {
+    if (scansResult.status === 'fulfilled' && scansResult.value.error) {
+      console.warn('scans read error:', scansResult.value.error.message);
+    }
     cachedDashboardScans = [];
     if (els.dashboardStatScans) els.dashboardStatScans.textContent = '0';
     if (els.dashboardStatLocations) els.dashboardStatLocations.textContent = '0';
@@ -2278,6 +2325,9 @@ async function loadDashboardData() {
       renderSubmittedPrices(submittedRows);
       if (els.dashboardStatSubmitted) els.dashboardStatSubmitted.textContent = String(submittedRows.length);
     } else {
+      if (submittedResult.status === 'fulfilled' && submittedResult.value.error) {
+        console.warn('crowdsourced_prices read error:', submittedResult.value.error.message);
+      }
       if (els.dashboardStatSubmitted) els.dashboardStatSubmitted.textContent = '0';
       els.dashboardSubmittedEmptyState.textContent = 'Could not load your submitted prices. Try again later.';
       els.dashboardSubmittedEmptyState.hidden = false;
@@ -2285,22 +2335,53 @@ async function loadDashboardData() {
   }
 }
 
-async function openDashboard() {
+async function openDashboard(navOptions = {}) {
   if (!supabaseClient) return;
-  showView(els.historyView);
+  showView(els.historyView, navOptions);
   els.dashboardListPanel.hidden = false;
   els.dashboardItemPanel.hidden = true;
   await loadDashboardData();
 }
 
-async function openSubmittedTab() {
+async function openSubmittedTab(navOptions = {}) {
   if (!supabaseClient) return;
-  showView(els.submittedView);
+  showView(els.submittedView, navOptions);
   await loadDashboardData();
 }
 
-function openSettingsTab() {
-  showView(els.settingsView);
+function openSettingsTab(navOptions = {}) {
+  showView(els.settingsView, navOptions);
+}
+
+async function routeToCurrentPath({ replace = false } = {}) {
+  const path = normalizeAppPath(window.location.pathname);
+
+  if (path === '/settings') {
+    openSettingsTab({ replace });
+    return;
+  }
+
+  if (path === '/history' || path === '/prices') {
+    if (!supabaseClient) {
+      showView(hasScansLeft() ? els.scanView : els.lockedView, { replace: true });
+      return;
+    }
+    const { data } = await supabaseClient.auth.getSession();
+    if (data?.session?.user) {
+      if (path === '/history') await openDashboard({ replace });
+      else await openSubmittedTab({ replace });
+      return;
+    }
+    showView(hasScansLeft() ? els.scanView : els.lockedView, { replace: true });
+    openAuthModal('login');
+    return;
+  }
+
+  if (path === '/confirm-email' && !landedFromEmailConfirmation && els.emailConfirmView && !els.emailConfirmView.hidden) {
+    return;
+  }
+
+  showView(hasScansLeft() ? els.scanView : els.lockedView, { replace });
 }
 
 // ---------- Wiring ----------
@@ -2485,13 +2566,13 @@ function wireAccountAndDashboard() {
     });
   }
   if (els.tabHistoryBtn) {
-    els.tabHistoryBtn.addEventListener('click', openDashboard);
+    els.tabHistoryBtn.addEventListener('click', () => openDashboard());
   }
   if (els.tabSubmittedBtn) {
-    els.tabSubmittedBtn.addEventListener('click', openSubmittedTab);
+    els.tabSubmittedBtn.addEventListener('click', () => openSubmittedTab());
   }
   if (els.tabSettingsBtn) {
-    els.tabSettingsBtn.addEventListener('click', openSettingsTab);
+    els.tabSettingsBtn.addEventListener('click', () => openSettingsTab());
   }
 
   if (els.settingsSignInBtn) {
@@ -2591,10 +2672,8 @@ function wireAccountAndDashboard() {
       session?.user
     ) {
       confirmationPageShown = true;
+      window.history.replaceState({ path: '/confirm-email' }, '', '/confirm-email');
       showEmailConfirmed(session.user.email);
-      if (window.location.hash) {
-        history.replaceState(null, '', window.location.pathname + window.location.search);
-      }
     }
   });
 
@@ -2604,12 +2683,23 @@ function wireAccountAndDashboard() {
       refreshScanStatus();
       if (landedFromEmailConfirmation && !confirmationPageShown) {
         confirmationPageShown = true;
+        window.history.replaceState({ path: '/confirm-email' }, '', '/confirm-email');
         showEmailConfirmed(data.session.user.email);
-        if (window.location.hash) {
-          history.replaceState(null, '', window.location.pathname + window.location.search);
-        }
+        return;
       }
     }
+    if (!confirmationPageShown) {
+      const initialPath = normalizeAppPath(window.location.pathname);
+      if (initialPath === '/history' || initialPath === '/prices' || initialPath === '/settings') {
+        routeToCurrentPath({ replace: true });
+      } else if (window.location.hash === '#') {
+        window.history.replaceState({ path: '/' }, '', '/' + window.location.search);
+      }
+    }
+  });
+
+  window.addEventListener('popstate', () => {
+    routeToCurrentPath({ replace: true });
   });
 }
 
