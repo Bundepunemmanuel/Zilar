@@ -47,6 +47,7 @@
           <svg id="themeIconSun" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" hidden><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
         </button>
         <button class="location-chip" id="locationChip" type="button">Detecting location…</button>
+        <button class="account-btn" id="accountBtn" type="button">Sign in</button>
       </div>
     </header>
 
@@ -319,6 +320,49 @@
       <p class="subhead" id="lockedSubhead">Your free checks reset at midnight UTC.</p>
     </section>
 
+    <!-- DASHBOARD: unlocked when signed in with Supabase Auth -->
+    <section class="view" id="dashboardView" hidden>
+      <div class="dashboard-topbar">
+        <button class="text-link text-link--small" id="dashboardCloseBtn" type="button">&larr; Back to scanner</button>
+        <button class="text-link text-link--small" id="signOutBtn" type="button">Sign out</button>
+      </div>
+
+      <div id="dashboardListPanel">
+        <h1 class="headline">Your activity</h1>
+        <p class="subhead">Past checks and prices you've shared across devices.</p>
+
+        <div class="dashboard-section">
+          <h2 class="dashboard-section-title">Scan history</h2>
+          <div class="dashboard-location-breakdown" id="dashboardLocationBreakdown"></div>
+          <p class="dashboard-empty-state" id="dashboardEmptyState" hidden>No scans saved yet. Check an item while signed in to see it here.</p>
+          <div class="dashboard-history-list" id="dashboardHistoryList"></div>
+        </div>
+
+        <div class="dashboard-section" id="dashboardSubmittedSection">
+          <h2 class="dashboard-section-title">Your submitted prices</h2>
+          <p class="dashboard-empty-state" id="dashboardSubmittedEmptyState" hidden>You haven't submitted any prices paid yet.</p>
+          <div class="dashboard-submitted-list" id="dashboardSubmittedList"></div>
+        </div>
+      </div>
+
+      <div class="dashboard-item-panel" id="dashboardItemPanel" hidden>
+        <button class="text-link text-link--small dashboard-item-back" id="dashboardItemBackBtn" type="button">&larr; Back to list</button>
+        <h2 class="dashboard-item-product" id="dashboardItemProduct"></h2>
+        <p class="dashboard-item-meta" id="dashboardItemMeta"></p>
+        <p class="dashboard-item-verdict" id="dashboardItemVerdictLine"></p>
+
+        <div class="specs-section" id="dashboardItemSpecsSection" hidden>
+          <p class="specs-section-header">Specifications</p>
+          <div class="specs-list" id="dashboardItemSpecsList"></div>
+        </div>
+
+        <div class="sources" id="dashboardItemListingsSection" hidden>
+          <p class="sources-label">Listings found during that scan</p>
+          <div class="dashboard-item-listings-list" id="dashboardItemListingsList"></div>
+        </div>
+      </div>
+    </section>
+
     </div>
 
     <!-- LOCATION OVERRIDE -->
@@ -340,9 +384,36 @@
       </div>
     </div>
 
+    <!-- AUTH MODAL -->
+    <div class="modal-backdrop" id="authModalBackdrop" hidden>
+      <div class="modal">
+        <h2 id="authModalTitle">Sign in</h2>
+        <p class="modal-subhead" id="authModalSubhead">See your past scans, anywhere.</p>
+        <p class="inline-error" id="authError" hidden></p>
+        <p class="auth-success-message" id="authSuccessMessage" hidden></p>
+        <div class="field-group">
+          <label for="authEmail">Email</label>
+          <input type="email" id="authEmail" autocomplete="email" placeholder="you@example.com" />
+        </div>
+        <div class="field-group">
+          <label for="authPassword">Password</label>
+          <input type="password" id="authPassword" autocomplete="current-password" placeholder="••••••••" />
+        </div>
+        <div class="modal-actions">
+          <button class="secondary-btn" id="authCancelBtn" type="button">Cancel</button>
+          <button class="primary-btn" id="authSubmitBtn" type="button">Sign in</button>
+        </div>
+        <div class="auth-links">
+          <button class="text-link text-link--small" id="authToggleModeBtn" type="button">Don't have an account? Sign up</button>
+          <button class="text-link text-link--small" id="authForgotPasswordBtn" type="button">Forgot password?</button>
+        </div>
+      </div>
+    </div>
+
     </div>
   </div>
 
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="script.js"></script>
 </body>
 </html>

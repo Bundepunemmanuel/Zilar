@@ -131,6 +131,9 @@ const els = {
   dashboardLocationBreakdown: document.getElementById('dashboardLocationBreakdown'),
   dashboardEmptyState: document.getElementById('dashboardEmptyState'),
   dashboardHistoryList: document.getElementById('dashboardHistoryList'),
+  dashboardSubmittedSection: document.getElementById('dashboardSubmittedSection'),
+  dashboardSubmittedEmptyState: document.getElementById('dashboardSubmittedEmptyState'),
+  dashboardSubmittedList: document.getElementById('dashboardSubmittedList'),
   dashboardItemPanel: document.getElementById('dashboardItemPanel'),
   dashboardItemBackBtn: document.getElementById('dashboardItemBackBtn'),
   dashboardItemProduct: document.getElementById('dashboardItemProduct'),
@@ -1663,8 +1666,9 @@ els.themeToggle.addEventListener('click', () => {
 // ACCOUNT + DASHBOARD
 // Signing in is entirely optional: scanning works fully without it (see
 // scan.js's own comment on why login never gates the core flow). It only
-// unlocks the dashboard below, which reads directly from the `scans`
-// table via Supabase Row Level Security (supabase-migration-scans-rls.sql)
+// unlocks the dashboard below, which reads directly from `scans` and
+// `crowdsourced_prices` via Supabase Row Level Security
+// (supabase-migration-scans-rls.sql & supabase-migration-crowdsourced-prices-rls.sql)
 // using the signed-in user's own session — not a separate API route.
 // ============================================================
 
@@ -1781,21 +1785,79 @@ function renderLocationBreakdown(scans) {
 
 function renderHistoryList(scans) {
   els.dashboardHistoryList.innerHTML = '';
+  els.dashboardEmptyState.textContent = 'No scans saved yet. Check an item while signed in to see it here.';
   els.dashboardEmptyState.hidden = scans.length > 0;
   scans.forEach((scan) => {
     const row = document.createElement('button');
     row.type = 'button';
     row.className = 'dashboard-history-row';
-    const priceText = scan.best_price != null ? formatMoney(scan.best_price, scan.currency) : 'No price found';
-    row.innerHTML = `
-      <span class="dashboard-history-row-main">
-        <span class="dashboard-history-row-product">${scan.product_name}</span>
-        <span class="dashboard-history-row-date">${formatScanDate(scan.created_at)}</span>
-      </span>
-      <span class="dashboard-history-row-price">${priceText}</span>
-    `;
+
+    const main = document.createElement('span');
+    main.className = 'dashboard-history-row-main';
+
+    const product = document.createElement('span');
+    product.className = 'dashboard-history-row-product';
+    product.textContent = scan.product_name || 'Item';
+
+    const date = document.createElement('span');
+    date.className = 'dashboard-history-row-date';
+    date.textContent = formatScanDate(scan.created_at);
+
+    const price = document.createElement('span');
+    price.className = 'dashboard-history-row-price';
+    price.textContent = scan.best_price != null ? formatMoney(scan.best_price, scan.currency) : 'No price found';
+
+    main.appendChild(product);
+    main.appendChild(date);
+    row.appendChild(main);
+    row.appendChild(price);
     row.addEventListener('click', () => openDashboardItem(scan));
     els.dashboardHistoryList.appendChild(row);
+  });
+}
+
+function renderSubmittedPrices(rows) {
+  if (!els.dashboardSubmittedList || !els.dashboardSubmittedEmptyState) return;
+  els.dashboardSubmittedList.innerHTML = '';
+  els.dashboardSubmittedEmptyState.textContent = "You haven't submitted any prices paid yet.";
+  els.dashboardSubmittedEmptyState.hidden = rows.length > 0;
+
+  rows.forEach((entry) => {
+    const row = document.createElement('div');
+    row.className = 'dashboard-submitted-row';
+
+    const main = document.createElement('span');
+    main.className = 'dashboard-submitted-main';
+
+    const product = document.createElement('span');
+    product.className = 'dashboard-submitted-product';
+    product.textContent = [entry.brand, entry.product_name].filter(Boolean).join(' · ') || 'Item';
+
+    const meta = document.createElement('span');
+    meta.className = 'dashboard-submitted-meta';
+    const place = [entry.city, entry.country].filter(Boolean).join(', ');
+    meta.textContent = [formatScanDate(entry.created_at), place].filter(Boolean).join(' · ');
+
+    const trailing = document.createElement('span');
+    trailing.className = 'dashboard-submitted-trailing';
+
+    const price = document.createElement('span');
+    price.className = 'dashboard-submitted-price';
+    price.textContent = formatMoney(entry.price_paid, entry.currency);
+    trailing.appendChild(price);
+
+    if (entry.flagged) {
+      const badge = document.createElement('span');
+      badge.className = 'dashboard-submitted-flagged';
+      badge.textContent = 'Under review';
+      trailing.appendChild(badge);
+    }
+
+    main.appendChild(product);
+    main.appendChild(meta);
+    row.appendChild(main);
+    row.appendChild(trailing);
+    els.dashboardSubmittedList.appendChild(row);
   });
 }
 
@@ -1860,23 +1922,41 @@ async function openDashboard() {
   els.dashboardHistoryList.innerHTML = '';
   els.dashboardLocationBreakdown.innerHTML = '';
   els.dashboardEmptyState.hidden = true;
+  if (els.dashboardSubmittedList) els.dashboardSubmittedList.innerHTML = '';
+  if (els.dashboardSubmittedEmptyState) els.dashboardSubmittedEmptyState.hidden = true;
 
-  try {
-    // No explicit .eq('user_id', ...) needed — RLS (see
-    // supabase-migration-scans-rls.sql) already restricts this query to
-    // the signed-in user's own rows; this is the whole reason that
-    // migration exists.
-    const { data, error } = await supabaseClient
+  // No explicit .eq('user_id', ...) needed on either query — RLS restricts
+  // both `scans` and `crowdsourced_prices` to the signed-in user's own rows.
+  // Run independently so a missing policy on one table never hides the other.
+  const [scansResult, submittedResult] = await Promise.allSettled([
+    supabaseClient
       .from('scans')
       .select('*')
       .order('created_at', { ascending: false })
-      .limit(100);
-    if (error) throw error;
-    renderLocationBreakdown(data || []);
-    renderHistoryList(data || []);
-  } catch (e) {
+      .limit(100),
+    supabaseClient
+      .from('crowdsourced_prices')
+      .select('id, product_name, brand, price_paid, currency, city, country, flagged, created_at')
+      .order('created_at', { ascending: false })
+      .limit(100),
+  ]);
+
+  if (scansResult.status === 'fulfilled' && !scansResult.value.error) {
+    const scans = scansResult.value.data || [];
+    renderLocationBreakdown(scans);
+    renderHistoryList(scans);
+  } else {
     els.dashboardEmptyState.textContent = 'Could not load your scan history. Try again later.';
     els.dashboardEmptyState.hidden = false;
+  }
+
+  if (els.dashboardSubmittedEmptyState && els.dashboardSubmittedList) {
+    if (submittedResult.status === 'fulfilled' && !submittedResult.value.error) {
+      renderSubmittedPrices(submittedResult.value.data || []);
+    } else {
+      els.dashboardSubmittedEmptyState.textContent = 'Could not load your submitted prices. Try again later.';
+      els.dashboardSubmittedEmptyState.hidden = false;
+    }
   }
 }
 
