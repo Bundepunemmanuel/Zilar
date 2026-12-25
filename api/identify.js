@@ -1,6 +1,12 @@
 import { GoogleGenAI } from '@google/genai';
 import { hashIp, getModeCount, recordEvent } from './_lib/ipLimit.js';
 import { sanitizeShortText, sanitizeVersionCandidates, UNCERTAINTY_REASONS } from './_lib/sanitize.js';
+import {
+  IDENTIFY_PROMPT_VERSION,
+  computeDHashFromBase64,
+  findCachedIdentification,
+  storeCachedIdentification,
+} from './_lib/identifyCache.js';
 
 function getAiClient() {
   const apiKey = process.env.GEMINI_API_KEY;
@@ -166,12 +172,24 @@ export default async function handler(req, res) {
       }
     }
 
+    const hasImage = Boolean(imageBase64 && mimeType);
+    const hasTextDescription = Boolean(textDescription && textDescription.trim());
+
+    // Cache strictly pure-photo identifications (no user-supplied text description)
+    // so custom notes/conditions never get overridden or written into shared cache.
+    const photoDHash = hasImage && !hasTextDescription ? await computeDHashFromBase64(imageBase64) : null;
+    if (photoDHash) {
+      const cached = await findCachedIdentification(photoDHash, IDENTIFY_PROMPT_VERSION);
+      if (cached?.identification) {
+        return res.status(200).json(cached.identification);
+      }
+    }
+
     const ai = getAiClient();
     if (!ai) {
       return res.status(500).json({ error: 'GEMINI_API_KEY is not configured on the server.' });
     }
 
-    const hasImage = Boolean(imageBase64 && mimeType);
     const buildInput = (promptText) =>
       hasImage
         ? [
@@ -289,7 +307,7 @@ export default async function handler(req, res) {
           : 'ambiguous_photo'
         : null;
 
-    return res.status(200).json({
+    const responsePayload = {
       product_name: sanitizeShortText(idData.product_name),
       brand: idData.brand ? sanitizeShortText(idData.brand) : null,
       identification_caveat: idData.identification_caveat ? sanitizeShortText(idData.identification_caveat, 300) : null,
@@ -300,7 +318,13 @@ export default async function handler(req, res) {
           ? sanitizeShortText(idData.identification_confidence_note, 300)
           : null,
       version_candidates: versionCandidates,
-    });
+    };
+
+    if (photoDHash) {
+      await storeCachedIdentification(photoDHash, responsePayload, IDENTIFY_PROMPT_VERSION);
+    }
+
+    return res.status(200).json(responsePayload);
   } catch (err) {
     console.error('identify.js error:', err);
     if (err?.status === 429) {
