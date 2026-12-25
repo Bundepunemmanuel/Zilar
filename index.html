@@ -329,10 +329,37 @@
 
       <div id="dashboardListPanel">
         <h1 class="headline">Your activity</h1>
-        <p class="subhead">Past checks and prices you've shared across devices.</p>
+        <p class="subhead" id="dashboardAccountEmail">Past checks and prices you've shared across devices.</p>
+
+        <div class="dashboard-stats" id="dashboardStats">
+          <div class="dashboard-stat-card">
+            <span class="dashboard-stat-value" id="dashboardStatScans">0</span>
+            <span class="dashboard-stat-label">Scans saved</span>
+          </div>
+          <div class="dashboard-stat-card">
+            <span class="dashboard-stat-value" id="dashboardStatSubmitted">0</span>
+            <span class="dashboard-stat-label">Prices shared</span>
+          </div>
+          <div class="dashboard-stat-card">
+            <span class="dashboard-stat-value" id="dashboardStatLocations">0</span>
+            <span class="dashboard-stat-label">Locations</span>
+          </div>
+        </div>
+
+        <p class="dashboard-loading" id="dashboardLoading" hidden>Loading your activity…</p>
 
         <div class="dashboard-section">
-          <h2 class="dashboard-section-title">Scan history</h2>
+          <div class="dashboard-section-header">
+            <h2 class="dashboard-section-title">Scan history</h2>
+            <input
+              type="search"
+              id="dashboardSearchInput"
+              class="dashboard-search-input"
+              placeholder="Filter items…"
+              aria-label="Filter scan history"
+              hidden
+            />
+          </div>
           <div class="dashboard-location-breakdown" id="dashboardLocationBreakdown"></div>
           <p class="dashboard-empty-state" id="dashboardEmptyState" hidden>No scans saved yet. Check an item while signed in to see it here.</p>
           <div class="dashboard-history-list" id="dashboardHistoryList"></div>
@@ -391,24 +418,27 @@
 
     <!-- AUTH MODAL -->
     <div class="modal-backdrop" id="authModalBackdrop" hidden>
-      <div class="modal">
+      <div class="modal" role="dialog" aria-modal="true" aria-labelledby="authModalTitle">
         <h2 id="authModalTitle">Sign in</h2>
         <p class="modal-subhead" id="authModalSubhead">See your past scans, anywhere.</p>
         <p class="inline-error" id="authError" hidden></p>
         <p class="auth-success-message" id="authSuccessMessage" hidden></p>
-        <div class="field-group">
-          <label for="authEmail">Email</label>
-          <input type="email" id="authEmail" autocomplete="email" placeholder="you@example.com" />
-        </div>
-        <div class="field-group">
-          <label for="authPassword">Password</label>
-          <input type="password" id="authPassword" autocomplete="current-password" placeholder="••••••••" />
-        </div>
-        <div class="modal-actions">
-          <button class="secondary-btn" id="authCancelBtn" type="button">Cancel</button>
-          <button class="primary-btn" id="authSubmitBtn" type="button">Sign in</button>
-        </div>
-        <div class="auth-links">
+        <form id="authForm" novalidate>
+          <div class="field-group" id="authEmailGroup">
+            <label for="authEmail">Email</label>
+            <input type="email" id="authEmail" autocomplete="email" placeholder="you@example.com" />
+          </div>
+          <div class="field-group" id="authPasswordGroup">
+            <label for="authPassword" id="authPasswordLabel">Password</label>
+            <input type="password" id="authPassword" autocomplete="current-password" placeholder="••••••••" />
+            <p class="auth-hint" id="authPasswordHint" hidden>At least 6 characters.</p>
+          </div>
+          <div class="modal-actions">
+            <button class="secondary-btn" id="authCancelBtn" type="button">Cancel</button>
+            <button class="primary-btn" id="authSubmitBtn" type="submit">Sign in</button>
+          </div>
+        </form>
+        <div class="auth-links" id="authLinks">
           <button class="text-link text-link--small" id="authToggleModeBtn" type="button">Don't have an account? Sign up</button>
           <button class="text-link text-link--small" id="authForgotPasswordBtn" type="button">Forgot password?</button>
         </div>

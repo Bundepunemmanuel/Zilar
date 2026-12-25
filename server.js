@@ -4,6 +4,7 @@ import { fileURLToPath } from 'url';
 import identifyHandler from './api/identify.js';
 import scanHandler from './api/scan.js';
 import logPriceHandler from './api/log-price.js';
+import configHandler from './api/config.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -19,6 +20,7 @@ app.use(express.json({ limit: '15mb' }));
 app.all('/api/identify', (req, res) => identifyHandler(req, res));
 app.all('/api/scan', (req, res) => scanHandler(req, res));
 app.all('/api/log-price', (req, res) => logPriceHandler(req, res));
+app.all('/api/config', (req, res) => configHandler(req, res));
 
 // Block direct static access to server source, SQL schemas, package manifests, or hidden files
 app.use((req, res, next) => {

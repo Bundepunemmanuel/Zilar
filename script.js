@@ -118,10 +118,16 @@ const els = {
   authModalSubhead: document.getElementById('authModalSubhead'),
   authError: document.getElementById('authError'),
   authSuccessMessage: document.getElementById('authSuccessMessage'),
+  authForm: document.getElementById('authForm'),
+  authEmailGroup: document.getElementById('authEmailGroup'),
   authEmail: document.getElementById('authEmail'),
+  authPasswordGroup: document.getElementById('authPasswordGroup'),
+  authPasswordLabel: document.getElementById('authPasswordLabel'),
   authPassword: document.getElementById('authPassword'),
+  authPasswordHint: document.getElementById('authPasswordHint'),
   authSubmitBtn: document.getElementById('authSubmitBtn'),
   authCancelBtn: document.getElementById('authCancelBtn'),
+  authLinks: document.getElementById('authLinks'),
   authToggleModeBtn: document.getElementById('authToggleModeBtn'),
   authForgotPasswordBtn: document.getElementById('authForgotPasswordBtn'),
 
@@ -129,6 +135,12 @@ const els = {
   dashboardCloseBtn: document.getElementById('dashboardCloseBtn'),
   signOutBtn: document.getElementById('signOutBtn'),
   dashboardListPanel: document.getElementById('dashboardListPanel'),
+  dashboardAccountEmail: document.getElementById('dashboardAccountEmail'),
+  dashboardStatScans: document.getElementById('dashboardStatScans'),
+  dashboardStatSubmitted: document.getElementById('dashboardStatSubmitted'),
+  dashboardStatLocations: document.getElementById('dashboardStatLocations'),
+  dashboardLoading: document.getElementById('dashboardLoading'),
+  dashboardSearchInput: document.getElementById('dashboardSearchInput'),
   dashboardLocationBreakdown: document.getElementById('dashboardLocationBreakdown'),
   dashboardEmptyState: document.getElementById('dashboardEmptyState'),
   dashboardHistoryList: document.getElementById('dashboardHistoryList'),
@@ -1684,26 +1696,24 @@ els.themeToggle.addEventListener('click', () => {
 // using the signed-in user's own session — not a separate API route.
 // ============================================================
 
-// TODO: fill in your real project's URL and anon/public key, from
-// Supabase → Project Settings → API. The anon key is safe to expose here
-// by design (unlike the service-role key used server-side in api/*.js) —
-// it's Row Level Security, not secrecy, that protects what it can read.
+// Public client-side Supabase config. Can either be filled directly here OR
+// supplied via Vercel / server environment variables (`SUPABASE_URL` and
+// `SUPABASE_ANON_KEY`) returned by GET /api/config (never the service key).
 const SUPABASE_URL = 'https://YOUR_PROJECT.supabase.co';
 const SUPABASE_ANON_KEY = 'YOUR_ANON_KEY';
 
-// Quietly disables the whole account/dashboard feature rather than
-// throwing, if the two constants above haven't been filled in yet — the
-// rest of the app (scanning, pricing) must keep working either way.
-const supabaseClient =
-  SUPABASE_URL.startsWith('https://YOUR_PROJECT') || !window.supabase
-    ? null
-    : window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+let supabaseClient = null;
+let cachedDashboardScans = [];
 
-if (!supabaseClient) {
-  console.warn(
-    'Supabase auth is not configured (see SUPABASE_URL/SUPABASE_ANON_KEY near the top of the ACCOUNT + DASHBOARD section in script.js) — hiding the account button.'
-  );
-  if (els.accountBtn) els.accountBtn.hidden = true;
+function createSupabaseClientIfValid(url, anonKey) {
+  if (!window.supabase || !url || !anonKey) return null;
+  if (url.startsWith('https://YOUR_PROJECT') || anonKey === 'YOUR_ANON_KEY') return null;
+  try {
+    return window.supabase.createClient(url, anonKey);
+  } catch (e) {
+    console.warn('Could not initialize Supabase client:', e?.message || e);
+    return null;
+  }
 }
 
 // Reads the CURRENT session fresh on every call, rather than caching a
@@ -1721,32 +1731,55 @@ async function getAuthHeader() {
   }
 }
 
-// ---------- Sign in / sign up modal ----------
+// ---------- Sign in / sign up / password reset modal ----------
 
-let authMode = 'login'; // 'login' | 'signup'
+let authMode = 'login'; // 'login' | 'signup' | 'recovery'
 
 function setAuthMode(mode) {
   authMode = mode;
+  if (els.authEmailGroup) els.authEmailGroup.hidden = mode === 'recovery';
+  if (els.authLinks) els.authLinks.hidden = mode === 'recovery';
+  if (els.authPasswordHint) els.authPasswordHint.hidden = mode === 'login';
+
   if (mode === 'signup') {
     els.authModalTitle.textContent = 'Create an account';
     els.authModalSubhead.textContent = 'Save your scan history and see it on any device.';
+    if (els.authPasswordLabel) els.authPasswordLabel.textContent = 'Password';
+    els.authPassword.setAttribute('autocomplete', 'new-password');
     els.authSubmitBtn.textContent = 'Create account';
     els.authToggleModeBtn.textContent = 'Already have an account? Sign in';
+    els.authForgotPasswordBtn.hidden = true;
+  } else if (mode === 'recovery') {
+    els.authModalTitle.textContent = 'Set a new password';
+    els.authModalSubhead.textContent = 'Choose a new password for your Zilar account.';
+    if (els.authPasswordLabel) els.authPasswordLabel.textContent = 'New password';
+    els.authPassword.setAttribute('autocomplete', 'new-password');
+    els.authSubmitBtn.textContent = 'Update password';
   } else {
     els.authModalTitle.textContent = 'Sign in';
     els.authModalSubhead.textContent = 'See your past scans, anywhere.';
+    if (els.authPasswordLabel) els.authPasswordLabel.textContent = 'Password';
+    els.authPassword.setAttribute('autocomplete', 'current-password');
     els.authSubmitBtn.textContent = 'Sign in';
     els.authToggleModeBtn.textContent = "Don't have an account? Sign up";
+    els.authForgotPasswordBtn.hidden = false;
   }
   clearInlineError(els.authError);
   els.authSuccessMessage.hidden = true;
 }
 
-function openAuthModal() {
-  setAuthMode('login');
-  els.authEmail.value = '';
+function openAuthModal(mode = 'login') {
+  setAuthMode(mode);
+  if (mode !== 'recovery') els.authEmail.value = '';
   els.authPassword.value = '';
   els.authModalBackdrop.hidden = false;
+  setTimeout(() => {
+    if (mode === 'recovery') {
+      els.authPassword.focus();
+    } else {
+      els.authEmail.focus();
+    }
+  }, 0);
 }
 
 function closeAuthModal() {
@@ -1754,7 +1787,8 @@ function closeAuthModal() {
 }
 
 function updateAccountButton(session) {
-  if (!supabaseClient) return;
+  if (!supabaseClient || !els.accountBtn) return;
+  els.accountBtn.hidden = false;
   if (session?.user) {
     const label = session.user.email || 'Account';
     els.accountBtn.textContent = label.length > 18 ? label.slice(0, 16) + '…' : label;
@@ -1793,13 +1827,33 @@ function renderLocationBreakdown(scans) {
       chip.textContent = `${place} · ${count}`;
       els.dashboardLocationBreakdown.appendChild(chip);
     });
+  return counts.size;
 }
 
-function renderHistoryList(scans) {
+function renderHistoryList(scans, filterText = '') {
+  const query = filterText.trim().toLowerCase();
+  const visibleScans = query
+    ? scans.filter((s) =>
+        [s.product_name, s.brand, s.city, s.country]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase()
+          .includes(query)
+      )
+    : scans;
+
   els.dashboardHistoryList.innerHTML = '';
-  els.dashboardEmptyState.textContent = 'No scans saved yet. Check an item while signed in to see it here.';
-  els.dashboardEmptyState.hidden = scans.length > 0;
-  scans.forEach((scan) => {
+  if (scans.length === 0) {
+    els.dashboardEmptyState.textContent = 'No scans saved yet. Check an item while signed in to see it here.';
+    els.dashboardEmptyState.hidden = false;
+  } else if (visibleScans.length === 0) {
+    els.dashboardEmptyState.textContent = `No saved scans match "${filterText.trim()}".`;
+    els.dashboardEmptyState.hidden = false;
+  } else {
+    els.dashboardEmptyState.hidden = true;
+  }
+
+  visibleScans.forEach((scan) => {
     const row = document.createElement('button');
     row.type = 'button';
     row.className = 'dashboard-history-row';
@@ -1809,15 +1863,22 @@ function renderHistoryList(scans) {
 
     const product = document.createElement('span');
     product.className = 'dashboard-history-row-product';
-    product.textContent = scan.product_name || 'Item';
+    product.textContent = scan.brand ? `${scan.brand} · ${scan.product_name}` : scan.product_name || 'Item';
 
     const date = document.createElement('span');
     date.className = 'dashboard-history-row-date';
-    date.textContent = formatScanDate(scan.created_at);
+    const place = [scan.city, scan.country].filter(Boolean).join(', ');
+    date.textContent = [formatScanDate(scan.created_at), place].filter(Boolean).join(' · ');
 
     const price = document.createElement('span');
     price.className = 'dashboard-history-row-price';
-    price.textContent = scan.best_price != null ? formatMoney(scan.best_price, scan.currency) : 'No price found';
+    if (scan.mode === 'check' && scan.asking_price != null) {
+      price.textContent = formatMoney(scan.asking_price, scan.currency);
+    } else if (scan.best_price != null) {
+      price.textContent = formatMoney(scan.best_price, scan.currency);
+    } else {
+      price.textContent = 'No price found';
+    }
 
     main.appendChild(product);
     main.appendChild(date);
@@ -1923,7 +1984,7 @@ function openDashboardItem(scan) {
       scan.fair_price_low != null && scan.fair_price_high != null
         ? ` · Fair range ${formatMoney(scan.fair_price_low, scan.currency)}–${formatMoney(scan.fair_price_high, scan.currency)}`
         : '';
-    els.dashboardItemVerdictLine.textContent = `You paid ${formatMoney(scan.asking_price, scan.currency)}${rangeText} · ${verdictLabel}`;
+    els.dashboardItemVerdictLine.textContent = `You checked ${formatMoney(scan.asking_price, scan.currency)}${rangeText} · ${verdictLabel}`;
   } else if (scan.best_price != null) {
     els.dashboardItemVerdictLine.textContent = `Best price found: ${formatMoney(scan.best_price, scan.currency)}`;
   } else {
@@ -1955,6 +2016,26 @@ async function openDashboard() {
   els.dashboardEmptyState.hidden = true;
   if (els.dashboardSubmittedList) els.dashboardSubmittedList.innerHTML = '';
   if (els.dashboardSubmittedEmptyState) els.dashboardSubmittedEmptyState.hidden = true;
+  if (els.dashboardSearchInput) {
+    els.dashboardSearchInput.value = '';
+    els.dashboardSearchInput.hidden = true;
+  }
+  if (els.dashboardLoading) els.dashboardLoading.hidden = false;
+  if (els.dashboardStatScans) els.dashboardStatScans.textContent = '—';
+  if (els.dashboardStatSubmitted) els.dashboardStatSubmitted.textContent = '—';
+  if (els.dashboardStatLocations) els.dashboardStatLocations.textContent = '—';
+
+  try {
+    const { data: sessionData } = await supabaseClient.auth.getSession();
+    const email = sessionData?.session?.user?.email;
+    if (els.dashboardAccountEmail) {
+      els.dashboardAccountEmail.textContent = email
+        ? `Signed in as ${email}`
+        : "Past checks and prices you've shared across devices.";
+    }
+  } catch {
+    // Keep default subtitle
+  }
 
   // No explicit .eq('user_id', ...) needed on either query — RLS restricts
   // both `scans` and `crowdsourced_prices` to the signed-in user's own rows.
@@ -1972,19 +2053,30 @@ async function openDashboard() {
       .limit(100),
   ]);
 
+  if (els.dashboardLoading) els.dashboardLoading.hidden = true;
+
   if (scansResult.status === 'fulfilled' && !scansResult.value.error) {
-    const scans = scansResult.value.data || [];
-    renderLocationBreakdown(scans);
-    renderHistoryList(scans);
+    cachedDashboardScans = scansResult.value.data || [];
+    const locationCount = renderLocationBreakdown(cachedDashboardScans);
+    renderHistoryList(cachedDashboardScans);
+    if (els.dashboardSearchInput) els.dashboardSearchInput.hidden = cachedDashboardScans.length < 2;
+    if (els.dashboardStatScans) els.dashboardStatScans.textContent = String(cachedDashboardScans.length);
+    if (els.dashboardStatLocations) els.dashboardStatLocations.textContent = String(locationCount);
   } else {
+    cachedDashboardScans = [];
+    if (els.dashboardStatScans) els.dashboardStatScans.textContent = '0';
+    if (els.dashboardStatLocations) els.dashboardStatLocations.textContent = '0';
     els.dashboardEmptyState.textContent = 'Could not load your scan history. Try again later.';
     els.dashboardEmptyState.hidden = false;
   }
 
   if (els.dashboardSubmittedEmptyState && els.dashboardSubmittedList) {
     if (submittedResult.status === 'fulfilled' && !submittedResult.value.error) {
-      renderSubmittedPrices(submittedResult.value.data || []);
+      const submittedRows = submittedResult.value.data || [];
+      renderSubmittedPrices(submittedRows);
+      if (els.dashboardStatSubmitted) els.dashboardStatSubmitted.textContent = String(submittedRows.length);
     } else {
+      if (els.dashboardStatSubmitted) els.dashboardStatSubmitted.textContent = '0';
       els.dashboardSubmittedEmptyState.textContent = 'Could not load your submitted prices. Try again later.';
       els.dashboardSubmittedEmptyState.hidden = false;
     }
@@ -1993,17 +2085,26 @@ async function openDashboard() {
 
 // ---------- Wiring ----------
 
-if (supabaseClient) {
+function wireAccountAndDashboard() {
+  if (!supabaseClient) return;
+
   els.accountBtn.addEventListener('click', async () => {
     const { data } = await supabaseClient.auth.getSession();
     if (data?.session?.user) {
       openDashboard();
     } else {
-      openAuthModal();
+      openAuthModal('login');
     }
   });
 
   els.authCancelBtn.addEventListener('click', closeAuthModal);
+  els.authModalBackdrop.addEventListener('click', (e) => {
+    if (e.target === els.authModalBackdrop) closeAuthModal();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !els.authModalBackdrop.hidden) closeAuthModal();
+  });
+
   els.authToggleModeBtn.addEventListener('click', () => setAuthMode(authMode === 'login' ? 'signup' : 'login'));
 
   els.authForgotPasswordBtn.addEventListener('click', async () => {
@@ -2014,7 +2115,9 @@ if (supabaseClient) {
     }
     clearInlineError(els.authError);
     try {
-      const { error } = await supabaseClient.auth.resetPasswordForEmail(email);
+      const { error } = await supabaseClient.auth.resetPasswordForEmail(email, {
+        redirectTo: window.location.origin,
+      });
       if (error) throw error;
       els.authSuccessMessage.textContent = 'Check your email for a password reset link.';
       els.authSuccessMessage.hidden = false;
@@ -2023,11 +2126,38 @@ if (supabaseClient) {
     }
   });
 
-  els.authSubmitBtn.addEventListener('click', async () => {
+  const handleAuthSubmit = async (e) => {
+    e.preventDefault();
     const email = els.authEmail.value.trim();
     const password = els.authPassword.value;
+
+    if (authMode === 'recovery') {
+      if (!password || password.length < 6) {
+        showInlineError(els.authError, 'Choose a password of at least 6 characters.');
+        return;
+      }
+      clearInlineError(els.authError);
+      els.authSubmitBtn.disabled = true;
+      try {
+        const { error } = await supabaseClient.auth.updateUser({ password });
+        if (error) throw error;
+        track('password_updated');
+        closeAuthModal();
+        openDashboard();
+      } catch (err) {
+        showInlineError(els.authError, err.message || 'Could not update password.');
+      } finally {
+        els.authSubmitBtn.disabled = false;
+      }
+      return;
+    }
+
     if (!email || !password) {
       showInlineError(els.authError, 'Enter both email and password.');
+      return;
+    }
+    if (authMode === 'signup' && password.length < 6) {
+      showInlineError(els.authError, 'Choose a password of at least 6 characters.');
       return;
     }
     clearInlineError(els.authError);
@@ -2058,27 +2188,37 @@ if (supabaseClient) {
         closeAuthModal();
         openDashboard();
       }
-    } catch (e) {
-      showInlineError(els.authError, e.message || 'Something went wrong.');
+    } catch (err) {
+      showInlineError(els.authError, err.message || 'Something went wrong.');
     } finally {
       els.authSubmitBtn.disabled = false;
     }
-  });
+  };
+
+  if (els.authForm) {
+    els.authForm.addEventListener('submit', handleAuthSubmit);
+  } else {
+    els.authSubmitBtn.addEventListener('click', handleAuthSubmit);
+  }
 
   els.signOutBtn.addEventListener('click', async () => {
     await supabaseClient.auth.signOut();
+    cachedDashboardScans = [];
     track('signed_out');
     await refreshScanStatus();
     showView(hasScansLeft() ? els.scanView : els.lockedView);
   });
 
   els.dashboardCloseBtn.addEventListener('click', async () => {
-    // Status may be stale if the dashboard was opened right after signing
-    // in this same session — cheap enough to just re-check on the way out
-    // rather than track every place that could have gone stale.
     await refreshScanStatus();
     showView(hasScansLeft() ? els.scanView : els.lockedView);
   });
+
+  if (els.dashboardSearchInput) {
+    els.dashboardSearchInput.addEventListener('input', () => {
+      renderHistoryList(cachedDashboardScans, els.dashboardSearchInput.value);
+    });
+  }
 
   els.dashboardItemBackBtn.addEventListener('click', () => {
     state.activeDashboardScan = null;
@@ -2133,16 +2273,48 @@ if (supabaseClient) {
     });
   }
 
-  // Fires on every future login/logout/token-refresh.
-  supabaseClient.auth.onAuthStateChange((_event, session) => {
+  // Fires on login, logout, token-refresh, and password recovery links.
+  supabaseClient.auth.onAuthStateChange((event, session) => {
     updateAccountButton(session);
+    if (event === 'PASSWORD_RECOVERY') {
+      openAuthModal('recovery');
+    }
   });
 
-  // Explicit check too, rather than relying solely on onAuthStateChange's
-  // own initial firing — belt and suspenders for the one thing that
-  // decides whether "Sign in" or an email address shows in the topbar on
-  // first load.
-  supabaseClient.auth.getSession().then(({ data }) => updateAccountButton(data?.session));
+  supabaseClient.auth.getSession().then(({ data }) => {
+    updateAccountButton(data?.session);
+    if (data?.session?.user) {
+      refreshScanStatus();
+    }
+  });
+}
+
+async function initAuth() {
+  // Hide immediately until we confirm valid public Supabase config.
+  if (els.accountBtn) els.accountBtn.hidden = true;
+
+  let client = createSupabaseClientIfValid(SUPABASE_URL, SUPABASE_ANON_KEY);
+  if (!client) {
+    try {
+      const res = await fetch('/api/config');
+      if (res.ok) {
+        const cfg = await res.json();
+        client = createSupabaseClientIfValid(cfg?.supabaseUrl, cfg?.supabaseAnonKey);
+      }
+    } catch {
+      // Ignore network errors — core scanner still works without accounts.
+    }
+  }
+
+  if (!client) {
+    console.warn(
+      'Supabase auth is not configured (set SUPABASE_URL + SUPABASE_ANON_KEY in Vercel env vars or script.js) — hiding the account button.'
+    );
+    return;
+  }
+
+  supabaseClient = client;
+  wireAccountAndDashboard();
 }
 
 // ---------- Init ----------
@@ -2150,3 +2322,4 @@ if (supabaseClient) {
 initTheme();
 detectLocation();
 refreshScanStatus();
+initAuth();
