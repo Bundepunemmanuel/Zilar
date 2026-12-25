@@ -171,7 +171,7 @@ function showView(view) {
     els.lockedView,
     els.dashboardView,
   ].forEach((v) => {
-    v.hidden = v !== view;
+    if (v) v.hidden = v !== view;
   });
 }
 
@@ -235,17 +235,49 @@ function showLockedView() {
 
 const COUNTRY_CURRENCY = {
   'United States': 'USD',
+  'USA': 'USD',
+  'US': 'USD',
   'Nigeria': 'NGN',
   'United Kingdom': 'GBP',
+  'UK': 'GBP',
+  'Great Britain': 'GBP',
   'Ghana': 'GHS',
   'Kenya': 'KES',
   'South Africa': 'ZAR',
   'India': 'INR',
   'Canada': 'CAD',
+  // Eurozone
+  'France': 'EUR',
+  'Germany': 'EUR',
+  'Spain': 'EUR',
+  'Italy': 'EUR',
+  'Netherlands': 'EUR',
+  'The Netherlands': 'EUR',
+  'Belgium': 'EUR',
+  'Portugal': 'EUR',
+  'Ireland': 'EUR',
+  'Austria': 'EUR',
+  'Finland': 'EUR',
+  'Greece': 'EUR',
+  'Luxembourg': 'EUR',
+  'Slovakia': 'EUR',
+  'Slovenia': 'EUR',
+  'Estonia': 'EUR',
+  'Latvia': 'EUR',
+  'Lithuania': 'EUR',
+  'Malta': 'EUR',
+  'Cyprus': 'EUR',
+  'Croatia': 'EUR',
   // Africa
   'Senegal': 'XOF',
   "Cote d'Ivoire": 'XOF',
+  "Côte d'Ivoire": 'XOF',
   'Ivory Coast': 'XOF',
+  'Benin': 'XOF',
+  'Togo': 'XOF',
+  'Mali': 'XOF',
+  'Burkina Faso': 'XOF',
+  'Niger': 'XOF',
   'Cameroon': 'XAF',
   'Egypt': 'EGP',
   'Morocco': 'MAD',
@@ -258,6 +290,7 @@ const COUNTRY_CURRENCY = {
   'Japan': 'JPY',
   'China': 'CNY',
   'United Arab Emirates': 'AED',
+  'UAE': 'AED',
   'Saudi Arabia': 'SAR',
   'Switzerland': 'CHF',
   'Singapore': 'SGD',
@@ -265,90 +298,230 @@ const COUNTRY_CURRENCY = {
   'Brazil': 'BRL',
   'Mexico': 'MXN',
   'Turkey': 'TRY',
+  'Türkiye': 'TRY',
   'Pakistan': 'PKR',
   'Bangladesh': 'BDT',
   'Philippines': 'PHP',
   'Indonesia': 'IDR',
   'Thailand': 'THB',
   'South Korea': 'KRW',
+  'Korea': 'KRW',
+  'Republic of Korea': 'KRW',
   'New Zealand': 'NZD',
   'Poland': 'PLN',
   'Sweden': 'SEK',
 };
 
+const COUNTRY_CURRENCY_LOWER = Object.fromEntries(
+  Object.entries(COUNTRY_CURRENCY).map(([name, code]) => [name.toLowerCase(), code])
+);
+
+const COUNTRY_CODE_CURRENCY = {
+  US: 'USD', NG: 'NGN', GB: 'GBP', UK: 'GBP', GH: 'GHS', KE: 'KES', ZA: 'ZAR', IN: 'INR', CA: 'CAD',
+  FR: 'EUR', DE: 'EUR', ES: 'EUR', IT: 'EUR', NL: 'EUR', BE: 'EUR', PT: 'EUR', IE: 'EUR', AT: 'EUR',
+  FI: 'EUR', GR: 'EUR', LU: 'EUR', SK: 'EUR', SI: 'EUR', EE: 'EUR', LV: 'EUR', LT: 'EUR', MT: 'EUR',
+  CY: 'EUR', HR: 'EUR',
+  SN: 'XOF', CI: 'XOF', BJ: 'XOF', TG: 'XOF', ML: 'XOF', BF: 'XOF', NE: 'XOF', CM: 'XAF',
+  EG: 'EGP', MA: 'MAD', TZ: 'TZS', UG: 'UGX', RW: 'RWF', ET: 'ETB',
+  AU: 'AUD', JP: 'JPY', CN: 'CNY', AE: 'AED', SA: 'SAR', CH: 'CHF', SG: 'SGD', HK: 'HKD',
+  BR: 'BRL', MX: 'MXN', TR: 'TRY', PK: 'PKR', BD: 'BDT', PH: 'PHP', ID: 'IDR', TH: 'THB',
+  KR: 'KRW', NZ: 'NZD', PL: 'PLN', SE: 'SEK',
+};
+
+function lookupCurrency(country, countryCode) {
+  if (countryCode && typeof countryCode === 'string') {
+    const byCode = COUNTRY_CODE_CURRENCY[countryCode.trim().toUpperCase()];
+    if (byCode) return byCode;
+  }
+  if (country && typeof country === 'string') {
+    const trimmed = country.trim();
+    return COUNTRY_CURRENCY[trimmed] || COUNTRY_CURRENCY_LOWER[trimmed.toLowerCase()] || null;
+  }
+  return null;
+}
+
+let hasManualLocationOverride = false;
+
+function ensureCurrencyOption(code) {
+  if (!code || typeof code !== 'string') return false;
+  const normalized = code.trim().toUpperCase();
+  if (!/^[A-Z]{3}$/.test(normalized)) return false;
+  const exists = Array.from(els.currencySelect.options).some((opt) => opt.value === normalized);
+  if (!exists) {
+    const opt = document.createElement('option');
+    opt.value = normalized;
+    opt.textContent = normalized;
+    els.currencySelect.appendChild(opt);
+  }
+  els.currencySelect.value = normalized;
+  return true;
+}
+
 function applyLocation(loc) {
   state.location = loc;
   els.locationChip.textContent = `${loc.city || loc.country || 'Set location'} · change`;
   if (loc.currency) {
-    els.currencySelect.value = loc.currency;
+    ensureCurrencyOption(loc.currency);
+  }
+}
+
+async function fetchIpLocation() {
+  try {
+    const res = await fetch('https://ipwho.is/', { signal: AbortSignal.timeout(4500) });
+    const data = await res.json();
+    if (data && data.success !== false && (data.city || data.country)) {
+      return {
+        city: data.city || '',
+        country: data.country || '',
+        countryCode: data.country_code || '',
+        currency: (data.currency && data.currency.code) || lookupCurrency(data.country, data.country_code) || 'USD',
+        lat: typeof data.latitude === 'number' ? data.latitude : null,
+        lng: typeof data.longitude === 'number' ? data.longitude : null,
+      };
+    }
+  } catch (e) {
+    // fall through to secondary IP provider
+  }
+
+  try {
+    const res = await fetch('https://get.geojs.io/v1/ip/geo.json', { signal: AbortSignal.timeout(4500) });
+    const data = await res.json();
+    if (data && (data.city || data.country)) {
+      const lat = data.latitude != null ? parseFloat(data.latitude) : null;
+      const lng = data.longitude != null ? parseFloat(data.longitude) : null;
+      return {
+        city: data.city || '',
+        country: data.country || '',
+        countryCode: data.country_code || '',
+        currency: lookupCurrency(data.country, data.country_code) || 'USD',
+        lat: Number.isFinite(lat) ? lat : null,
+        lng: Number.isFinite(lng) ? lng : null,
+      };
+    }
+  } catch (e) {
+    // fall through
+  }
+
+  return null;
+}
+
+async function reverseGeocodeGps(lat, lng) {
+  try {
+    const res = await fetch(
+      `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lng)}`,
+      { signal: AbortSignal.timeout(4500) }
+    );
+    if (!res.ok) return null;
+    const data = await res.json();
+    const addr = data?.address || {};
+    const city = addr.city || addr.town || addr.village || addr.state || '';
+    const country = addr.country || '';
+    const countryCode = addr.country_code ? addr.country_code.toUpperCase() : '';
+    if (!city && !country) return null;
+    return {
+      city,
+      country,
+      countryCode,
+      currency: lookupCurrency(country, countryCode) || 'USD',
+      lat,
+      lng,
+    };
+  } catch (e) {
+    return null;
   }
 }
 
 async function detectLocation() {
-  let gps = null;
-  try {
-    gps = await new Promise((resolve, reject) => {
-      if (!navigator.geolocation) return reject(new Error('no geolocation'));
-      navigator.geolocation.getCurrentPosition(
-        (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
-        () => reject(new Error('denied')),
-        { timeout: 6000 }
-      );
+  const gpsPromise = new Promise((resolve) => {
+    if (!navigator.geolocation) return resolve(null);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
+      () => resolve(null),
+      { timeout: 6000 }
+    );
+  });
+
+  const ipLoc = await fetchIpLocation();
+  if (ipLoc && !hasManualLocationOverride) {
+    applyLocation({
+      city: ipLoc.city,
+      country: ipLoc.country,
+      currency: ipLoc.currency,
+      lat: ipLoc.lat,
+      lng: ipLoc.lng,
     });
-  } catch (e) {
-    gps = null;
   }
 
-  try {
-    const res = await fetch('https://ipwho.is/');
-    const data = await res.json();
-    if (data && data.success !== false) {
+  const gps = await gpsPromise;
+  if (hasManualLocationOverride) return;
+
+  if (gps) {
+    if (ipLoc) {
+      state.location = { ...state.location, lat: gps.lat, lng: gps.lng };
+      return;
+    }
+    const geoLoc = await reverseGeocodeGps(gps.lat, gps.lng);
+    if (geoLoc && !hasManualLocationOverride) {
       applyLocation({
-        city: data.city,
-        country: data.country,
-        // ipwho.is usually reports a currency code directly, but when it
-        // doesn't, fall back to the same COUNTRY_CURRENCY map the manual
-        // location form already relies on, rather than silently leaving
-        // the currency dropdown on its default — a user whose detected
-        // country isn't covered by either source still ends up on a
-        // reasonable default (USD) instead of an unrelated one.
-        currency: (data.currency && data.currency.code) || COUNTRY_CURRENCY[data.country] || 'USD',
-        lat: gps ? gps.lat : data.latitude,
-        lng: gps ? gps.lng : data.longitude,
+        city: geoLoc.city,
+        country: geoLoc.country,
+        currency: geoLoc.currency,
+        lat: geoLoc.lat,
+        lng: geoLoc.lng,
       });
       return;
     }
-  } catch (e) {
-    // fall through to manual
   }
 
-  els.locationChip.textContent = 'Set location';
+  if (!ipLoc && !state.location) {
+    els.locationChip.textContent = 'Set location';
+  }
 }
 
 function openLocationModal() {
   els.manualCity.value = state.location?.city || '';
   els.manualCountry.value = state.location?.country || '';
   els.locationModalBackdrop.hidden = false;
+  els.manualCity.focus();
 }
 
 function closeLocationModal() {
   els.locationModalBackdrop.hidden = true;
 }
 
-els.locationChip.addEventListener('click', openLocationModal);
-els.cancelLocationBtn.addEventListener('click', closeLocationModal);
-els.saveLocationBtn.addEventListener('click', () => {
+function submitManualLocation() {
   const city = els.manualCity.value.trim();
   const country = els.manualCountry.value.trim();
-  if (!city && !country) return;
+  if (!city && !country) {
+    els.manualCity.focus();
+    return;
+  }
+  hasManualLocationOverride = true;
   applyLocation({
     city,
     country,
-    currency: COUNTRY_CURRENCY[country] || state.location?.currency || 'USD',
+    currency: lookupCurrency(country, null) || state.location?.currency || 'USD',
     lat: null,
     lng: null,
   });
   closeLocationModal();
+}
+
+els.locationChip.addEventListener('click', openLocationModal);
+els.cancelLocationBtn.addEventListener('click', closeLocationModal);
+els.saveLocationBtn.addEventListener('click', submitManualLocation);
+els.locationModalBackdrop.addEventListener('click', (e) => {
+  if (e.target === els.locationModalBackdrop) closeLocationModal();
+});
+[els.manualCity, els.manualCountry].forEach((input) => {
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      submitManualLocation();
+    } else if (e.key === 'Escape') {
+      closeLocationModal();
+    }
+  });
 });
 
 // ---------- Photo capture (resized client-side before sending) ----------
@@ -926,6 +1099,8 @@ const OUTLIER_BADGE_TEXT = {
 function makeEmptyThumb() {
   const span = document.createElement('span');
   span.className = 'source-thumb source-thumb--empty';
+  span.innerHTML =
+    '<svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M20.59 13.41 11 22l-9-9L11 2h9.59z"/><circle cx="7" cy="7" r="1.5" fill="currentColor" stroke="none"/></svg>';
   return span;
 }
 
@@ -1395,15 +1570,16 @@ const SUPABASE_ANON_KEY = 'YOUR_ANON_KEY';
 // Quietly disables the whole account/dashboard feature rather than
 // throwing, if the two constants above haven't been filled in yet — the
 // rest of the app (scanning, pricing) must keep working either way.
-const supabaseClient = SUPABASE_URL.startsWith('https://YOUR_PROJECT')
-  ? null
-  : window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+const supabaseClient =
+  SUPABASE_URL.startsWith('https://YOUR_PROJECT') || !window.supabase
+    ? null
+    : window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
 if (!supabaseClient) {
   console.warn(
     'Supabase auth is not configured (see SUPABASE_URL/SUPABASE_ANON_KEY near the top of the ACCOUNT + DASHBOARD section in script.js) — hiding the account button.'
   );
-  els.accountBtn.hidden = true;
+  if (els.accountBtn) els.accountBtn.hidden = true;
 }
 
 // Reads the CURRENT session fresh on every call, rather than caching a

@@ -1,6 +1,6 @@
-import { createClient } from '@supabase/supabase-js';
+import { getSupabaseClient } from './supabase.js';
 
-const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_KEY);
+const memoryScanHistory = [];
 
 // Persists the full result of a successful scan (product, specs, prices
 // found) to the `scans` table — see supabase-migration-scans-table.sql.
@@ -36,7 +36,7 @@ export async function recordScanResult({
   country = null,
 }) {
   try {
-    const { error } = await supabase.from('scans').insert({
+    const record = {
       user_id: userId,
       ip_hash: ipHash,
       mode,
@@ -55,7 +55,16 @@ export async function recordScanResult({
       listings,
       city,
       country,
-    });
+    };
+
+    const supabase = getSupabaseClient();
+    if (!supabase) {
+      memoryScanHistory.push({ ...record, created_at: new Date().toISOString() });
+      if (memoryScanHistory.length > 100) memoryScanHistory.shift();
+      return;
+    }
+
+    const { error } = await supabase.from('scans').insert(record);
     if (error) console.error('scans insert error:', error);
   } catch (e) {
     console.error('recordScanResult failed:', e);

@@ -1,7 +1,8 @@
 import { createHash } from 'crypto';
-import { createClient } from '@supabase/supabase-js';
+import { getSupabaseClient } from './supabase.js';
 
-const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_KEY);
+// MOCKED in-memory fallback when Supabase is not configured — data resets on container sleep
+const memoryEvents = [];
 
 // ---------- Per-IP event counting (shared by scan.js and identify.js) ----------
 // One table, scan_log, with a free-text "mode" column ('check' | 'best' |
@@ -37,11 +38,22 @@ export function nextMidnightUTC() {
 // the same NAT'd/shared IP. When absent (anonymous request), behavior is
 // exactly what it always was: counted by ip_hash alone.
 export async function getModeCount({ ipHash, userId = null, modes }) {
+  const supabase = getSupabaseClient();
+  const todayStart = startOfTodayUTC();
+
+  if (!supabase) {
+    return memoryEvents.filter((ev) => {
+      if (ev.created_at < todayStart) return false;
+      if (!modes.includes(ev.mode)) return false;
+      return userId ? ev.user_id === userId : ev.ip_hash === ipHash;
+    }).length;
+  }
+
   let query = supabase
     .from('scan_log')
     .select('id', { count: 'exact', head: true })
     .in('mode', modes)
-    .gte('created_at', startOfTodayUTC());
+    .gte('created_at', todayStart);
 
   query = userId ? query.eq('user_id', userId) : query.eq('ip_hash', ipHash);
 
@@ -58,6 +70,17 @@ export async function getModeCount({ ipHash, userId = null, modes }) {
 // ever filters by one or the other, never both, so a signed-in user's
 // quota isn't being tracked twice under two different keys.
 export async function recordEvent({ ipHash, userId = null, mode }) {
+  const supabase = getSupabaseClient();
+  if (!supabase) {
+    memoryEvents.push({
+      ip_hash: ipHash,
+      user_id: userId,
+      mode,
+      created_at: new Date().toISOString(),
+    });
+    return;
+  }
+
   const { error } = await supabase.from('scan_log').insert({ ip_hash: ipHash, user_id: userId, mode });
   if (error) console.error('scan_log insert error:', error);
 }

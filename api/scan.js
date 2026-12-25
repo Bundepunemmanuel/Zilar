@@ -11,7 +11,14 @@ import {
 import { recordScanResult } from './_lib/scanHistory.js';
 import { getUserIdFromRequest } from './_lib/auth.js';
 
-const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+function getAiClient() {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) return null;
+  return new GoogleGenAI({
+    apiKey,
+    httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+  });
+}
 const TAVILY_API_KEY = process.env.TAVILY_API_KEY;
 const EXA_API_KEY = process.env.EXA_API_KEY;
 
@@ -117,7 +124,7 @@ async function searchTavily(query) {
     body: JSON.stringify({
       api_key: TAVILY_API_KEY,
       query,
-      max_results: 5,
+      max_results: 8,
       include_images: true,
       include_domains: SHOPPING_DOMAINS,
       include_domains_mode: 'prefer', // bias toward these domains without excluding the rest of the web
@@ -144,7 +151,7 @@ async function searchExa(query) {
     headers: { 'Content-Type': 'application/json', 'x-api-key': EXA_API_KEY },
     body: JSON.stringify({
       query,
-      numResults: 5,
+      numResults: 8,
       contents: { text: { maxCharacters: 800 } },
     }),
   });
@@ -250,7 +257,7 @@ function shippingScopeForUrl(url) {
 // about to open — we can't invent the product-specific URL that may not
 // exist in the search index, but we CAN flag when the only URL available
 // looks like this kind of page instead of staying silent about it.
-const CATEGORY_PAGE_URL_PATTERN = /\/(search|s|category|catalogsearch|browse|collections)(\/|\?|$)|[?&](q|query|keyword)=/i;
+const CATEGORY_PAGE_URL_PATTERN = /\/(search|s|category|catalogsearch|browse|collections|slp|b|plp|c|shop)(\/|\?|$)|[?&](q|query|keyword|k|_nkw)=/i;
 
 function looksLikeCategoryPageUrl(url) {
   if (typeof url !== 'string') return false;
@@ -262,33 +269,213 @@ function looksLikeCategoryPageUrl(url) {
   }
 }
 
-function attachImages(sourceList, searchResults) {
-  if (!Array.isArray(sourceList)) return sourceList;
+function dedupeSourcesByUrl(sources) {
+  if (!Array.isArray(sources)) return [];
+  const seen = new Set();
+  const unique = [];
+  for (const s of sources) {
+    const key = normalizeUrlForMatch(s.url) || `${s.name}:${s.price}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    unique.push(s);
+  }
+  return unique;
+}
 
-  // If the same image URL shows up more than once across this result set,
-  // it's a generic/stock/placeholder image (or a search provider re-using
-  // one thumbnail for several listings) rather than something specific to
-  // any one product — so drop it everywhere instead of showing it as if it
-  // depicted a particular listing.
-  const imageCounts = new Map();
+function attachImages(sourceList, searchResults) {
+  if (!Array.isArray(sourceList)) return [];
+
+  // Count how many distinct domains reuse the same image URL. Two listings
+  // on the SAME retailer (e.g., two variants of the same product) can
+  // legitimately share a stock photo, whereas an image reused across
+  // multiple unrelated domains or >3 results is likely a generic placeholder.
+  const domainsByImage = new Map();
+  const countByImage = new Map();
   for (const r of searchResults) {
     if (!r.image) continue;
-    imageCounts.set(r.image, (imageCounts.get(r.image) || 0) + 1);
+    countByImage.set(r.image, (countByImage.get(r.image) || 0) + 1);
+    try {
+      const host = new URL(r.url).hostname.replace(/^www\./, '');
+      if (!domainsByImage.has(r.image)) domainsByImage.set(r.image, new Set());
+      domainsByImage.get(r.image).add(host);
+    } catch {}
   }
 
   const byUrl = new Map(searchResults.map((r) => [normalizeUrlForMatch(r.url), r.image]));
 
   return sourceList.map((s) => {
     const rawImage = byUrl.get(normalizeUrlForMatch(s.url)) || null;
-    const isDuplicate = rawImage && imageCounts.get(rawImage) > 1;
+    const domainCount = rawImage ? (domainsByImage.get(rawImage)?.size || 1) : 0;
+    const totalCount = rawImage ? (countByImage.get(rawImage) || 0) : 0;
+    const isGenericDuplicate = rawImage && (domainCount > 1 || totalCount > 3);
     const isLogo = rawImage && looksLikeLogoUrl(rawImage);
     return {
       ...s,
-      image: isDuplicate || isLogo ? null : rawImage,
+      image: isGenericDuplicate || isLogo ? null : rawImage,
       shipping_scope: shippingScopeForUrl(s.url),
       is_category_page: looksLikeCategoryPageUrl(s.url),
     };
   });
+}
+
+// SSRF guard: only fetch public HTTP(S) pages when enriching missing thumbnails.
+function isSafePublicHttpUrl(rawUrl) {
+  if (typeof rawUrl !== 'string') return false;
+  try {
+    const u = new URL(rawUrl);
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return false;
+    const host = u.hostname.toLowerCase();
+    if (!host || host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal')) {
+      return false;
+    }
+    if (
+      /^(127\.|10\.|192\.168\.|169\.254\.|0\.)/.test(host) ||
+      /^172\.(1[6-9]|2\d|3[01])\./.test(host) ||
+      host === '::1' ||
+      host.startsWith('fc') ||
+      host.startsWith('fd') ||
+      host.startsWith('fe80:')
+    ) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function resolveValidImageUrl(candidate, baseUrl) {
+  if (typeof candidate !== 'string') return null;
+  const trimmed = candidate.trim();
+  if (!trimmed || trimmed.startsWith('data:')) return null;
+  try {
+    const resolved = new URL(trimmed, baseUrl).toString();
+    if (!isSafePublicHttpUrl(resolved)) return null;
+    if (/\.svg(\?|$)/i.test(resolved)) return null;
+    if (looksLikeLogoUrl(resolved)) return null;
+    return resolved;
+  } catch {
+    return null;
+  }
+}
+
+function extractProductImageFromJsonLd(obj) {
+  if (!obj || typeof obj !== 'object') return null;
+  if (Array.isArray(obj)) {
+    for (const item of obj) {
+      const found = extractProductImageFromJsonLd(item);
+      if (found) return found;
+    }
+    return null;
+  }
+  const typeVal = obj['@type'];
+  const isProduct = Array.isArray(typeVal)
+    ? typeVal.some((t) => String(t).toLowerCase() === 'product')
+    : String(typeVal || '').toLowerCase() === 'product';
+  if (isProduct && obj.image) {
+    const img = Array.isArray(obj.image) ? obj.image[0] : obj.image;
+    if (typeof img === 'string') return img;
+    if (img && typeof img === 'object' && typeof img.url === 'string') return img.url;
+  }
+  if (obj['@graph']) {
+    return extractProductImageFromJsonLd(obj['@graph']);
+  }
+  return null;
+}
+
+function extractThumbnailFromHtml(html, pageUrl) {
+  if (!html) return null;
+
+  // 1. JSON-LD schema.org Product.image
+  const ldMatches = html.matchAll(/<script[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi);
+  for (const m of ldMatches) {
+    try {
+      const parsed = JSON.parse(m[1].trim());
+      const raw = extractProductImageFromJsonLd(parsed);
+      const valid = resolveValidImageUrl(raw, pageUrl);
+      if (valid) return valid;
+    } catch {
+      // ignore malformed JSON-LD blocks
+    }
+  }
+
+  // 2. OpenGraph / Twitter meta tags (attribute order agnostic)
+  const metaMatches = html.matchAll(/<meta\b[^>]*>/gi);
+  const candidates = [];
+  for (const m of metaMatches) {
+    const tag = m[0];
+    const keyMatch = tag.match(/\b(?:property|name)\s*=\s*["']([^"']+)["']/i);
+    const contentMatch = tag.match(/\bcontent\s*=\s*["']([^"']+)["']/i);
+    if (!keyMatch || !contentMatch) continue;
+    const key = keyMatch[1].toLowerCase();
+    if (
+      key === 'og:image:secure_url' ||
+      key === 'og:image' ||
+      key === 'og:image:url' ||
+      key === 'twitter:image' ||
+      key === 'twitter:image:src'
+    ) {
+      candidates.push({ key, value: contentMatch[1] });
+    }
+  }
+  const priority = ['og:image:secure_url', 'og:image', 'og:image:url', 'twitter:image', 'twitter:image:src'];
+  candidates.sort((a, b) => priority.indexOf(a.key) - priority.indexOf(b.key));
+  for (const c of candidates) {
+    const valid = resolveValidImageUrl(c.value, pageUrl);
+    if (valid) return valid;
+  }
+
+  return null;
+}
+
+async function fetchListingThumbnail(pageUrl) {
+  if (!isSafePublicHttpUrl(pageUrl)) return null;
+  try {
+    const res = await fetch(pageUrl, {
+      redirect: 'follow',
+      signal: AbortSignal.timeout(2500),
+      headers: {
+        'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+        Accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.8',
+      },
+    });
+    if (!res.ok) return null;
+    const contentType = res.headers.get('content-type') || '';
+    if (!contentType.includes('text/html') && !contentType.includes('application/xhtml')) {
+      return null;
+    }
+    const reader = res.body?.getReader();
+    let html = '';
+    if (reader) {
+      const decoder = new TextDecoder();
+      let bytes = 0;
+      const MAX_BYTES = 250 * 1024;
+      while (bytes < MAX_BYTES) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        bytes += value.byteLength;
+        html += decoder.decode(value, { stream: true });
+      }
+      reader.cancel().catch(() => {});
+    } else {
+      html = (await res.text()).slice(0, 250 * 1024);
+    }
+    return extractThumbnailFromHtml(html, res.url || pageUrl);
+  } catch {
+    return null;
+  }
+}
+
+async function enrichMissingThumbnails(sourceList) {
+  if (!Array.isArray(sourceList) || sourceList.length === 0) return sourceList;
+  return Promise.all(
+    sourceList.map(async (s) => {
+      if (s.image) return s;
+      const enriched = await fetchListingThumbnail(s.url);
+      return enriched ? { ...s, image: enriched } : s;
+    })
+  );
 }
 
 // Text sanitizing, spec-confidence validation and risk-checklist clamping
@@ -343,7 +530,7 @@ function median(nums) {
   return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
 }
 
-function flagPriceOutliers(sources) {
+function flagPriceOutliers(sources, displayCurrency = null) {
   const list = Array.isArray(sources) ? sources : [];
 
   if (list.length === 0) {
@@ -365,14 +552,24 @@ function flagPriceOutliers(sources) {
     };
   }
 
-  const prices = list.map((s) => Number(s.price)).filter(Number.isFinite);
+  const isComparable = (s) =>
+    !displayCurrency || (s.display_currency || displayCurrency) === displayCurrency;
+
+  const prices = list
+    .filter(isComparable)
+    .map((s) => parseNumericPrice(s.price))
+    .filter(Number.isFinite);
   if (prices.length < MIN_SOURCES_FOR_OUTLIER_CHECK) {
-    return { sources: list, spreadWarning: null };
+    return {
+      sources: list.map((s) => ({ ...s, price_outlier: null })),
+      spreadWarning: null,
+    };
   }
 
   const med = median(prices);
   const flagged = list.map((s) => {
-    const p = Number(s.price);
+    if (!isComparable(s)) return { ...s, price_outlier: null };
+    const p = parseNumericPrice(s.price);
     if (!Number.isFinite(p) || !med) return { ...s, price_outlier: null };
     const ratio = p / med;
     if (ratio <= OUTLIER_LOW_RATIO) return { ...s, price_outlier: 'low' };
@@ -402,15 +599,63 @@ function flagPriceOutliers(sources) {
 const FRANKFURTER_API = 'https://api.frankfurter.dev/v2';
 const CURRENCY_CODE_PATTERN = /^[A-Z]{3}$/;
 
+const CURRENCY_SYMBOL_ALIASES = {
+  '$': 'USD',
+  'US$': 'USD',
+  'USD$': 'USD',
+  '₦': 'NGN',
+  'NAIRA': 'NGN',
+  '£': 'GBP',
+  '€': 'EUR',
+  '₹': 'INR',
+  'RS': 'INR',
+  'CA$': 'CAD',
+  'C$': 'CAD',
+  'A$': 'AUD',
+  'AU$': 'AUD',
+  'S$': 'SGD',
+  'HK$': 'HKD',
+  'NZ$': 'NZD',
+  'R$': 'BRL',
+  'MX$': 'MXN',
+  'GH₵': 'GHS',
+  '₵': 'GHS',
+  'KSH': 'KES',
+  'E£': 'EGP',
+  'CN¥': 'CNY',
+  'RMB': 'CNY',
+  '¥': 'JPY',
+  'YEN': 'JPY',
+  '₱': 'PHP',
+  '₺': 'TRY',
+  '₩': 'KRW',
+  '฿': 'THB',
+  'ZŁ': 'PLN',
+  'CFA': 'XOF',
+  'FCFA': 'XAF',
+};
+
 function sanitizeCurrencyCode(code, fallback) {
-  const normalized = typeof code === 'string' ? code.trim().toUpperCase() : '';
+  const raw = typeof code === 'string' ? code.trim().toUpperCase() : '';
+  const normalized = CURRENCY_SYMBOL_ALIASES[raw] || raw;
   return CURRENCY_CODE_PATTERN.test(normalized) ? normalized : fallback;
+}
+
+function parseNumericPrice(val) {
+  if (typeof val === 'number') return Number.isFinite(val) ? val : NaN;
+  if (typeof val !== 'string') return NaN;
+  const cleaned = val.replace(/,/g, '').trim();
+  if (!cleaned) return NaN;
+  const num = Number(cleaned);
+  return Number.isFinite(num) ? num : NaN;
 }
 
 async function fetchRate(from, to) {
   if (from === to) return 1;
   try {
-    const res = await fetch(`${FRANKFURTER_API}/rate/${from.toLowerCase()}/${to.toLowerCase()}`);
+    const res = await fetch(`${FRANKFURTER_API}/rate/${from.toLowerCase()}/${to.toLowerCase()}`, {
+      signal: AbortSignal.timeout(5000),
+    });
     if (!res.ok) return null;
     const data = await res.json();
     return typeof data.rate === 'number' ? data.rate : null;
@@ -435,11 +680,15 @@ async function getRatesMap(fromCurrencies, toCurrency) {
 }
 
 function convertSourcePrices(sources, displayCurrency, rates) {
-  return sources.map((s) => {
+  if (!Array.isArray(sources)) return [];
+  const converted = sources.map((s) => {
     const from = sanitizeCurrencyCode(s.source_currency, displayCurrency);
-    const price = Number(s.price);
-    if (!Number.isFinite(price) || from === displayCurrency) {
-      return { ...s, display_currency: displayCurrency };
+    const price = parseNumericPrice(s.price);
+    if (!Number.isFinite(price)) {
+      return { ...s, display_currency: from };
+    }
+    if (from === displayCurrency) {
+      return { ...s, price, display_currency: displayCurrency };
     }
     const rate = rates.get(from);
     if (rate == null) {
@@ -447,9 +696,21 @@ function convertSourcePrices(sources, displayCurrency, rates) {
       // currency rather than silently mislabeling it with the wrong symbol.
       // This is what directly replaces the old bug (a raw USD price shown
       // with a ₦ symbol and zero conversion).
-      return { ...s, display_currency: from };
+      return { ...s, price, display_currency: from };
     }
     return { ...s, price: Math.round(price * rate * 100) / 100, display_currency: displayCurrency };
+  });
+
+  // Re-sort after conversion so cheapest-first reflects converted prices in
+  // displayCurrency (keeping converted displayCurrency listings ahead of any
+  // unconverted fallback currencies so mixed units never take the #1 spot).
+  return converted.sort((a, b) => {
+    const aSame = a.display_currency === displayCurrency ? 0 : 1;
+    const bSame = b.display_currency === displayCurrency ? 0 : 1;
+    if (aSame !== bSame) return aSame - bSame;
+    const aPrice = Number.isFinite(Number(a.price)) ? Number(a.price) : Infinity;
+    const bPrice = Number.isFinite(Number(b.price)) ? Number(b.price) : Infinity;
+    return aPrice - bPrice;
   });
 }
 
@@ -560,8 +821,9 @@ export default async function handler(req, res) {
       return res.status(400).json({ error: 'Missing item identification. Start a new scan.' });
     }
 
-    const locationLine =
-      city && country ? `${city}, ${country}` : country || 'the user\'s general region';
+    const safeCity = city ? sanitizeShortText(city, 100).trim() : '';
+    const safeCountry = country ? sanitizeShortText(country, 100).trim() : '';
+    const locationLine = [safeCity, safeCountry].filter(Boolean).join(', ') || "the user's general region";
 
     // ---- Resolve + sanitize the identification the client sent ----
     // This payload now comes from the client (after the version-picker and
@@ -614,9 +876,13 @@ Here are real, current web search results about this item or similar listings:
 ${sourcesText}
 
 Using ONLY the information above — never invent a price or URL that isn't in these results:
-1. Set "confidence" to "high" only if multiple results clearly price this exact item, "medium" if results are for similar items or only one exact match, or "insufficient_data" if the results above don't give you anything usable.
-2. Give a one-sentence "confidence_basis" explaining why, referencing how many sources you actually found.
-3. List every usable listing FROM THE RESULTS ABOVE ONLY as "sources", sorted CHEAPEST FIRST, each with a name, a price, the exact URL given above, and "source_currency": the 3-letter ISO code for whatever currency THIS specific listing's price is actually stated in (read the symbol/code next to the price in that result's own text — e.g. "$" or "USD" means USD, "₦" or "NGN" means NGN — do NOT assume every listing is already in ${currency} just because that's what was asked for; a US retailer's page is usually USD regardless of what currency the user wants to see). For "name": lead with the platform or retailer (e.g. "Facebook Marketplace", "Jumia", "Amazon"), never an individual seller's personal name as the main label.
+1. Set "confidence" to "high" only if multiple distinct results clearly price this exact item, "medium" if results are for similar items or only one exact match, or "insufficient_data" if the results above don't give you anything usable.
+2. Give a one-sentence "confidence_basis" explaining why, referencing how many unique sources you actually found.
+3. List usable listings FROM THE RESULTS ABOVE ONLY as "sources", sorted CHEAPEST FIRST:
+   - Include AT MOST ONE entry per unique URL — never list the same URL twice.
+   - Exclude accessories, replacement parts (cases, earpads, cables, adapters), and clearly wrong-color or wrong-model variants when exact matches exist.
+   - Prefer direct single-product pages over search/category pages, and label used/refurbished listings clearly in "name" (e.g. "eBay (Refurbished)" or "Back Market (Used)") so the user knows why a price is lower.
+   - Each entry needs: "name" (lead with platform or retailer, never an individual seller's personal name), "price", exact "url" given above, and "source_currency" (the 3-letter ISO code for whatever currency THIS specific listing's price is actually stated in — read the symbol/code next to the price in that result's own text, do NOT assume it is already ${currency}).
 4. Write a one-sentence "explanation" in plain language describing how you arrived at this.
 5. Never mention shipping, delivery costs, or the user's location in "notes" — a separate caveat already covers that. Use "notes" only for anything else worth flagging about this result, or leave it as an empty string if nothing else applies.
 
@@ -642,10 +908,10 @@ Here are real, current web search results about this item or similar listings:
 ${sourcesText}
 
 Using ONLY the information above — never invent a price or URL that isn't in these results:
-1. Set "confidence" to "high" only if multiple results clearly price this exact item, "medium" if results are for similar items or only one exact match, or "insufficient_data" if the results above don't give you anything usable.
-2. Give a one-sentence "confidence_basis" explaining why, referencing how many sources you actually found.
-3. If you have enough to estimate one, give a fair-price range as "fair_price_low" and "fair_price_high", PLUS "fair_price_currency": the 3-letter ISO code for whatever currency those two figures are actually computed in. Do your best to base the range on listings already in ${currency} if you have any; if not, it's fine to compute it from whatever currency your evidence is actually in and report that honestly in "fair_price_currency" rather than mislabeling it as ${currency}. If confidence is "insufficient_data", set fair_price_low and fair_price_high to null — do not guess a range.
-4. List up to 3 cheaper sources FROM THE RESULTS ABOVE ONLY, each with a name, a price, "source_currency" (the 3-letter ISO code for whatever currency THIS specific listing's price is actually stated in — read the symbol/code next to the price in that result's own text, don't assume it's already ${currency}), and the exact URL given above. For "name": lead with the platform or retailer, never an individual seller's personal name. If distinguishing multiple listings on the same platform, use a neutral descriptor (e.g. "(listing from Oct 2026)"), not a person's name.
+1. Set "confidence" to "high" only if multiple distinct results clearly price this exact item, "medium" if results are for similar items or only one exact match, or "insufficient_data" if the results above don't give you anything usable.
+2. Give a one-sentence "confidence_basis" explaining why, referencing how many unique sources you actually found.
+3. If you have enough to estimate one, give a fair-price range as "fair_price_low" and "fair_price_high", PLUS "fair_price_currency": the 3-letter ISO code for whatever currency those two figures are actually computed in. Exclude accessories, replacement parts, and heavily discounted broken/parts listings from the fair-price range. Do your best to base the range on listings already in ${currency} if you have any; if not, it's fine to compute it from whatever currency your evidence is actually in and report that honestly in "fair_price_currency" rather than mislabeling it as ${currency}. If confidence is "insufficient_data", set fair_price_low and fair_price_high to null — do not guess a range.
+4. List up to 3 cheaper sources FROM THE RESULTS ABOVE ONLY, AT MOST ONE entry per unique URL (never repeat the same URL), excluding accessories/parts and labeling used/refurbished condition in "name" if applicable (e.g. "eBay (Used)"). Each needs "name" (lead with platform or retailer, never a person's name), "price", "source_currency" (3-letter ISO code read from that listing's own text), and the exact "url" given above.
 5. Write a one-sentence "explanation" in plain language describing how you arrived at this — what you compared the asking price against.
 6. Never mention shipping, delivery costs, or the user's location in "notes" — a separate caveat already covers that. Use "notes" only for anything else worth flagging about this result, or leave it as an empty string if nothing else applies.
 
@@ -662,6 +928,11 @@ Respond with ONLY valid JSON, no markdown fences, no extra commentary, in exactl
   "explanation": string,
   "notes": string
 }`;
+    }
+
+    const ai = getAiClient();
+    if (!ai) {
+      return res.status(500).json({ error: 'GEMINI_API_KEY is not configured on the server.' });
     }
 
     const verdictResponse = await ai.models.generateContent({
@@ -728,15 +999,23 @@ Respond with ONLY valid JSON, no markdown fences, no extra commentary, in exactl
         withImages.map((s) => sanitizeCurrencyCode(s.source_currency, displayCurrency)),
         displayCurrency
       );
-      const converted = convertSourcePrices(withImages, displayCurrency, rates);
-      const { sources, spreadWarning } = flagPriceOutliers(converted);
+      const converted = dedupeSourcesByUrl(convertSourcePrices(withImages, displayCurrency, rates));
+      const enriched = await enrichMissingThumbnails(converted);
+      if (enriched.length === 0) {
+        parsed.confidence = 'insufficient_data';
+      } else if (enriched.length === 1 && parsed.confidence === 'high') {
+        parsed.confidence = 'medium';
+      }
+      const { sources, spreadWarning } = flagPriceOutliers(enriched, displayCurrency);
       parsed.sources = sources;
       parsed.price_spread_warning = spreadWarning;
     } else {
       const fairCurrency = sanitizeCurrencyCode(parsed.fair_price_currency, displayCurrency);
       const withImages = attachImages(sanitizeNames(parsed.cheaper_sources), searchResults);
       const neededCurrencies = withImages.map((s) => sanitizeCurrencyCode(s.source_currency, displayCurrency));
-      const fairRangePresent = parsed.fair_price_low != null && parsed.fair_price_high != null;
+      const parsedLow = parsed.fair_price_low != null ? parseNumericPrice(parsed.fair_price_low) : NaN;
+      const parsedHigh = parsed.fair_price_high != null ? parseNumericPrice(parsed.fair_price_high) : NaN;
+      const fairRangePresent = Number.isFinite(parsedLow) && Number.isFinite(parsedHigh);
       if (fairRangePresent && fairCurrency !== displayCurrency) neededCurrencies.push(fairCurrency);
       const rates = await getRatesMap(neededCurrencies, displayCurrency);
 
@@ -747,8 +1026,8 @@ Respond with ONLY valid JSON, no markdown fences, no extra commentary, in exactl
       // insufficient_data — never silently compare mismatched currencies
       // the way the old code did (a raw USD figure treated as if it were
       // already Naira).
-      let fairLow = parsed.fair_price_low;
-      let fairHigh = parsed.fair_price_high;
+      let fairLow = fairRangePresent ? parsedLow : null;
+      let fairHigh = fairRangePresent ? parsedHigh : null;
       if (fairRangePresent && fairCurrency !== displayCurrency) {
         const rate = rates.get(fairCurrency);
         if (rate == null) {
@@ -770,8 +1049,15 @@ Respond with ONLY valid JSON, no markdown fences, no extra commentary, in exactl
       parsed.verdict_label = VERDICT_LABELS[verdict];
       parsed.percent_diff = percentDiff;
 
-      const converted = convertSourcePrices(withImages, displayCurrency, rates);
-      const { sources, spreadWarning } = flagPriceOutliers(converted);
+      const converted = dedupeSourcesByUrl(
+        convertSourcePrices(withImages, displayCurrency, rates).filter((s) => {
+          if ((s.display_currency || displayCurrency) !== displayCurrency) return true;
+          const p = parseNumericPrice(s.price);
+          return Number.isFinite(p) && p < Number(askingPrice);
+        })
+      );
+      const enriched = await enrichMissingThumbnails(converted);
+      const { sources, spreadWarning } = flagPriceOutliers(enriched, displayCurrency);
       parsed.cheaper_sources = sources;
       parsed.price_spread_warning = spreadWarning;
     }
@@ -782,7 +1068,10 @@ Respond with ONLY valid JSON, no markdown fences, no extra commentary, in exactl
     // mode) — rather than two differently-shaped, differently-named
     // columns that scan history would have to special-case by mode later.
     const listingsForHistory = scanMode === 'best' ? parsed.sources : parsed.cheaper_sources;
-    const historyPrices = (listingsForHistory || []).map((s) => Number(s.price)).filter(Number.isFinite);
+    const historyPrices = (listingsForHistory || [])
+      .filter((s) => (s.display_currency || displayCurrency) === displayCurrency)
+      .map((s) => parseNumericPrice(s.price))
+      .filter(Number.isFinite);
     const bestPriceForHistory = historyPrices.length ? Math.min(...historyPrices) : null;
 
     // Only recorded on success — a failed scan never reaches this line.
@@ -821,6 +1110,9 @@ Respond with ONLY valid JSON, no markdown fences, no extra commentary, in exactl
       return res
         .status(429)
         .json({ error: 'Zilar hit its API usage limit for right now. Wait a few minutes and try again.' });
+    }
+    if (String(err?.message || '').includes('API_KEY_INVALID') || String(err?.message || '').includes('API key not valid')) {
+      return res.status(500).json({ error: 'GEMINI_API_KEY is invalid or missing. Check Settings > Secrets.' });
     }
     return res.status(500).json({ error: 'Something went wrong checking this price. Try again.' });
   }

@@ -1,0 +1,10 @@
+{
+  "name": "Zilar",
+  "description": "Snap a photo or describe what you're buying — Zilar checks real, live listings and gives you an honest verdict, not a guess.",
+  "requestFramePermissions": [
+    "camera"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

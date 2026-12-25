@@ -1,8 +1,8 @@
-import { createClient } from '@supabase/supabase-js';
+import { getSupabaseClient } from './_lib/supabase.js';
 import { hashIp, getModeCount, recordEvent } from './_lib/ipLimit.js';
 import { getUserIdFromRequest } from './_lib/auth.js';
 
-const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_KEY);
+const memoryPrices = [];
 
 // Before this, this endpoint had NO rate limit at all — unlike scan.js and
 // identify.js, which both check/record against scan_log before doing
@@ -106,7 +106,7 @@ export default async function handler(req, res) {
 
     const { flagged, flagReason } = detectOutlier(priceNum, fairPriceLow, fairPriceHigh);
 
-    const { error } = await supabase.from('crowdsourced_prices').insert({
+    const row = {
       product_name: productName,
       brand: brand || null,
       price_paid: priceNum,
@@ -118,9 +118,15 @@ export default async function handler(req, res) {
       flagged,
       flag_reason: flagReason,
       user_id: userId,
-    });
+    };
 
-    if (error) throw error;
+    const supabase = getSupabaseClient();
+    if (!supabase) {
+      memoryPrices.push({ ...row, created_at: new Date().toISOString() });
+    } else {
+      const { error } = await supabase.from('crowdsourced_prices').insert(row);
+      if (error) throw error;
+    }
 
     // Only recorded on success, same rule as every other counted action in
     // this app — a failed submission shouldn't count against the ceiling.

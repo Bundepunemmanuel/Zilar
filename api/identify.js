@@ -2,7 +2,14 @@ import { GoogleGenAI } from '@google/genai';
 import { hashIp, getModeCount, recordEvent } from './_lib/ipLimit.js';
 import { sanitizeShortText, sanitizeVersionCandidates, UNCERTAINTY_REASONS } from './_lib/sanitize.js';
 
-const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+function getAiClient() {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) return null;
+  return new GoogleGenAI({
+    apiKey,
+    httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+  });
+}
 const MAX_IMAGE_BYTES = 6 * 1024 * 1024; // generous ceiling for the already-resized payload we actually receive
 
 // A quiet, per-IP ceiling on identification attempts — NEVER shown to the
@@ -115,6 +122,11 @@ Respond with ONLY valid JSON in exactly this shape:
       idParts.push({ inlineData: { data: imageBase64, mimeType } });
     }
 
+    const ai = getAiClient();
+    if (!ai) {
+      return res.status(500).json({ error: 'GEMINI_API_KEY is not configured on the server.' });
+    }
+
     const idResponse = await ai.models.generateContent({
       model: 'gemini-3.5-flash-lite',
       contents: [{ role: 'user', parts: idParts }],
@@ -217,6 +229,9 @@ Respond with ONLY valid JSON in exactly this shape:
       return res
         .status(429)
         .json({ error: 'Zilar hit its API usage limit for right now. Wait a few minutes and try again.' });
+    }
+    if (String(err?.message || '').includes('API_KEY_INVALID') || String(err?.message || '').includes('API key not valid')) {
+      return res.status(500).json({ error: 'GEMINI_API_KEY is invalid or missing. Check Settings > Secrets.' });
     }
     return res.status(500).json({ error: 'Something went wrong identifying this item. Try again.' });
   }

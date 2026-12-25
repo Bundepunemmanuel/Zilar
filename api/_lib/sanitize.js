@@ -22,7 +22,7 @@ export function sanitizeShortText(value, maxLen = MAX_FIELD_LEN) {
 }
 
 export function sanitizeNames(list) {
-  if (!Array.isArray(list)) return list;
+  if (!Array.isArray(list)) return [];
   return list.map((s) => ({ ...s, name: sanitizeText(s.name) }));
 }
 
