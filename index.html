@@ -30,7 +30,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/style.css" />
+  <link rel="stylesheet" href="/style.css?v=2" />
 
   <!-- Google Analytics 4 -->
   <script async src="https://www.googletagmanager.com/gtag/js?id=G-V8F22HR6DF"></script>
@@ -573,12 +573,12 @@
 
       <div class="admin-stats">
         <div class="dashboard-stat-card">
-          <span class="dashboard-stat-value" id="adminStatScans">—</span>
-          <span class="dashboard-stat-label">Total scans</span>
+          <span class="dashboard-stat-value" id="adminStatUsers">—</span>
+          <span class="dashboard-stat-label">Users</span>
         </div>
         <div class="dashboard-stat-card">
-          <span class="dashboard-stat-value" id="adminStatToday">—</span>
-          <span class="dashboard-stat-label">Today hits</span>
+          <span class="dashboard-stat-value" id="adminStatScans">—</span>
+          <span class="dashboard-stat-label">Total scans</span>
         </div>
         <div class="dashboard-stat-card">
           <span class="dashboard-stat-value" id="adminStatCache">—</span>
@@ -591,20 +591,27 @@
       </div>
 
       <div class="admin-subtabs" id="adminSubtabs" role="tablist" aria-label="Admin sections">
-        <button type="button" class="admin-subtab admin-subtab--active" data-section="prices" role="tab" aria-selected="true">Prices</button>
+        <button type="button" class="admin-subtab admin-subtab--active" data-section="users" role="tab" aria-selected="true">Users</button>
+        <button type="button" class="admin-subtab" data-section="prices" role="tab" aria-selected="false">Prices</button>
         <button type="button" class="admin-subtab" data-section="cache" role="tab" aria-selected="false">Cache</button>
         <button type="button" class="admin-subtab" data-section="scans" role="tab" aria-selected="false">Scans</button>
         <button type="button" class="admin-subtab" data-section="products" role="tab" aria-selected="false">Products</button>
       </div>
 
       <div class="admin-toolbar">
-        <input type="search" id="adminSearchInput" class="dashboard-search-input" placeholder="Filter records…" aria-label="Filter admin records" />
+        <input type="search" id="adminSearchInput" class="dashboard-search-input" placeholder="Search users by email…" aria-label="Search admin records" />
+        <button type="button" class="secondary-btn settings-row-btn" id="adminFlaggedOnlyBtn" aria-pressed="false" hidden>Flagged only</button>
         <button type="button" class="secondary-btn settings-row-btn" id="adminClearExpiredBtn" hidden>Clear expired cache</button>
       </div>
 
       <p class="dashboard-loading" id="adminLoading" hidden>Loading admin data…</p>
       <p class="dashboard-empty-state" id="adminEmptyState" hidden>No records found.</p>
       <div class="dashboard-submitted-list" id="adminList"></div>
+      <div class="admin-pager" id="adminPager" hidden>
+        <button type="button" class="admin-mini-btn" id="adminPrevPageBtn">← Prev</button>
+        <span class="admin-row-meta" id="adminPageInfo">Page 1 of 1</span>
+        <button type="button" class="admin-mini-btn" id="adminNextPageBtn">Next →</button>
+      </div>
     </section>
 
     </div>
@@ -712,6 +719,6 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="/script.js"></script>
+  <script src="/script.js?v=2"></script>
 </body>
 </html>

@@ -22,7 +22,9 @@ const state = {
   hasExplicitCurrencyParam: false,
   isAdmin: false,
   adminCheckedToken: null,
-  adminSection: 'prices',
+  adminSection: 'users',
+  adminPage: 1,
+  adminFlaggedOnly: false,
   adminData: null,
 };
 
@@ -182,16 +184,21 @@ const els = {
   adminRefreshBtn: document.getElementById('adminRefreshBtn'),
   adminError: document.getElementById('adminError'),
   adminEmailBadge: document.getElementById('adminEmailBadge'),
+  adminStatUsers: document.getElementById('adminStatUsers'),
   adminStatScans: document.getElementById('adminStatScans'),
-  adminStatToday: document.getElementById('adminStatToday'),
   adminStatCache: document.getElementById('adminStatCache'),
   adminStatFlagged: document.getElementById('adminStatFlagged'),
   adminSubtabs: document.getElementById('adminSubtabs'),
   adminSearchInput: document.getElementById('adminSearchInput'),
+  adminFlaggedOnlyBtn: document.getElementById('adminFlaggedOnlyBtn'),
   adminClearExpiredBtn: document.getElementById('adminClearExpiredBtn'),
   adminLoading: document.getElementById('adminLoading'),
   adminEmptyState: document.getElementById('adminEmptyState'),
   adminList: document.getElementById('adminList'),
+  adminPager: document.getElementById('adminPager'),
+  adminPrevPageBtn: document.getElementById('adminPrevPageBtn'),
+  adminPageInfo: document.getElementById('adminPageInfo'),
+  adminNextPageBtn: document.getElementById('adminNextPageBtn'),
   settingsSignedInBlock: document.getElementById('settingsSignedInBlock'),
   settingsSignedOutBlock: document.getElementById('settingsSignedOutBlock'),
   settingsChangePasswordBtn: document.getElementById('settingsChangePasswordBtn'),
@@ -2828,6 +2835,14 @@ async function runAdminAction(payload) {
   return data;
 }
 
+const ADMIN_SEARCH_PLACEHOLDERS = {
+  users: 'Search users by email…',
+  prices: 'Search submitted prices…',
+  cache: 'Search cached queries…',
+  scans: 'Search recent scans…',
+  products: 'Search canonical products…',
+};
+
 function renderAdminSection() {
   if (!els.adminList || !els.adminEmptyState) return;
   const data = state.adminData;
@@ -2837,9 +2852,19 @@ function renderAdminSection() {
   if (els.adminClearExpiredBtn) {
     els.adminClearExpiredBtn.hidden = state.adminSection !== 'cache';
   }
-  if (!data) return;
+  if (els.adminFlaggedOnlyBtn) {
+    els.adminFlaggedOnlyBtn.hidden = state.adminSection !== 'prices';
+    els.adminFlaggedOnlyBtn.classList.toggle('admin-toggle--active', state.adminFlaggedOnly);
+    els.adminFlaggedOnlyBtn.setAttribute('aria-pressed', String(state.adminFlaggedOnly));
+  }
+  if (els.adminSearchInput) {
+    els.adminSearchInput.placeholder = ADMIN_SEARCH_PLACEHOLDERS[state.adminSection] || 'Search records…';
+  }
+  if (!data) {
+    if (els.adminPager) els.adminPager.hidden = true;
+    return;
+  }
 
-  const q = (els.adminSearchInput?.value || '').trim().toLowerCase();
   const makeRow = (titleText, metaText, pills = [], buttons = []) => {
     const row = document.createElement('div');
     row.className = 'admin-row';
@@ -2886,17 +2911,40 @@ function renderAdminSection() {
     return row;
   };
 
-  let count = 0;
+  const rows = Array.isArray(data.items) ? data.items : [];
 
-  if (state.adminSection === 'prices') {
-    const rows = (data.prices || []).filter((r) => {
-      if (!q) return true;
-      return `${r.product_name || ''} ${r.brand || ''} ${r.city || ''} ${r.country || ''} ${r.flag_reason || ''}`
-        .toLowerCase()
-        .includes(q);
+  if (state.adminSection === 'users') {
+    rows.forEach((u) => {
+      const joined = u.createdAt ? `Joined ${formatScanDate(u.createdAt)}` : 'Joined date unknown';
+      const lastSeen = u.lastSignInAt ? `Last active ${formatScanDate(u.lastSignInAt)}` : 'Never signed in';
+      const activity = `${u.scanCount || 0} scans · ${u.priceCount || 0} prices`;
+      const pills = [];
+      if (u.isSelf) pills.push({ text: 'You', tone: 'live' });
+      if (u.isAdmin) pills.push({ text: 'Admin', tone: 'live' });
+      pills.push(u.confirmed ? { text: 'Verified', tone: 'live' } : { text: 'Unverified', tone: 'flagged' });
+
+      const buttons = [];
+      if (!u.isSelf && !u.isAdmin) {
+        buttons.push({
+          label: 'Delete',
+          danger: true,
+          onClick: () => {
+            openConfirmModal({
+              title: 'Delete user account?',
+              message: `Permanently delete ${u.email} and all of their saved scans, photos, and submitted prices?`,
+              confirmLabel: 'Delete user',
+              onConfirm: async () => {
+                await runAdminAction({ action: 'delete_user', userId: String(u.id) });
+                await loadAdminData();
+              },
+            });
+          },
+        });
+      }
+      els.adminList.appendChild(makeRow(u.email || 'Unknown user', `${joined} · ${lastSeen} · ${activity}`, pills, buttons));
     });
+  } else if (state.adminSection === 'prices') {
     rows.forEach((r) => {
-      count++;
       const place = [r.city, r.country].filter(Boolean).join(', ') || 'Unknown location';
       const metaParts = [formatMoney(r.price_paid, r.currency || 'USD'), place, formatScanDate(r.created_at)];
       if (r.flag_reason) metaParts.push(r.flag_reason);
@@ -2933,12 +2981,7 @@ function renderAdminSection() {
       els.adminList.appendChild(makeRow(r.product_name || 'Unknown product', metaParts.join(' · '), pills, buttons));
     });
   } else if (state.adminSection === 'cache') {
-    const rows = (data.cacheEntries || []).filter((r) => {
-      if (!q) return true;
-      return `${r.search_query || ''} ${r.condition || ''} ${r.currency || ''} ${r.mode || ''}`.toLowerCase().includes(q);
-    });
     rows.forEach((r) => {
-      count++;
       const meta = `${r.mode || 'check'} · ${r.condition || 'new'} · ${r.currency || 'USD'} · ${r.hit_count || 0} hits · ${formatScanDate(r.fetched_at)}`;
       const pills = [r.expired ? { text: 'Expired', tone: 'expired' } : { text: 'Active', tone: 'live' }];
       const buttons = [
@@ -2961,14 +3004,7 @@ function renderAdminSection() {
       els.adminList.appendChild(makeRow(r.search_query || 'Cached query', meta, pills, buttons));
     });
   } else if (state.adminSection === 'scans') {
-    const rows = (data.recentScans || []).filter((r) => {
-      if (!q) return true;
-      return `${r.product_name || ''} ${r.brand || ''} ${r.city || ''} ${r.country || ''} ${r.verdict || ''}`
-        .toLowerCase()
-        .includes(q);
-    });
     rows.forEach((r) => {
-      count++;
       const place = [r.city, r.country].filter(Boolean).join(', ') || 'Unknown location';
       const priceLabel =
         r.mode === 'check' && r.asking_price != null
@@ -2998,12 +3034,7 @@ function renderAdminSection() {
       els.adminList.appendChild(makeRow(r.product_name || 'Scanned item', meta, [{ text: verdictLabel }], buttons));
     });
   } else if (state.adminSection === 'products') {
-    const rows = (data.topProducts || []).filter((r) => {
-      if (!q) return true;
-      return `${r.canonical_name || ''} ${r.brand || ''} ${r.canonical_slug || ''}`.toLowerCase().includes(q);
-    });
     rows.forEach((r) => {
-      count++;
       const meta = `${r.brand ? `${r.brand} · ` : ''}${r.canonical_slug} · Updated ${formatScanDate(r.updated_at)}`;
       const pills = [{ text: `${r.scan_count || 0} scans`, tone: 'live' }];
       const buttons = r.canonical_slug ? [{ label: 'Open guide', href: `/price/${encodeURIComponent(r.canonical_slug)}` }] : [];
@@ -3011,8 +3042,18 @@ function renderAdminSection() {
     });
   }
 
-  if (count === 0) {
+  if (rows.length === 0) {
     els.adminEmptyState.hidden = false;
+  }
+
+  if (els.adminPager && els.adminPageInfo && els.adminPrevPageBtn && els.adminNextPageBtn) {
+    const page = data.page || 1;
+    const totalPages = data.totalPages || 1;
+    const totalItems = data.totalItems || 0;
+    els.adminPager.hidden = totalItems === 0;
+    els.adminPageInfo.textContent = `Page ${page} of ${totalPages} (${totalItems} total)`;
+    els.adminPrevPageBtn.disabled = page <= 1;
+    els.adminNextPageBtn.disabled = page >= totalPages;
   }
 }
 
@@ -3026,7 +3067,18 @@ async function loadAdminData() {
   if (els.adminEmptyState) els.adminEmptyState.hidden = true;
 
   try {
-    const res = await fetch('/api/admin', { headers: authHeader });
+    const params = new URLSearchParams({
+      section: state.adminSection,
+      page: String(state.adminPage || 1),
+      limit: '20',
+    });
+    const q = (els.adminSearchInput?.value || '').trim();
+    if (q) params.set('q', q);
+    if (state.adminSection === 'prices' && state.adminFlaggedOnly) {
+      params.set('flaggedOnly', '1');
+    }
+
+    const res = await fetch(`/api/admin?${params.toString()}`, { headers: authHeader });
     const data = await safeParseJsonResponse(res);
     if (!res.ok) {
       if (res.status === 401 || res.status === 403) {
@@ -3038,13 +3090,14 @@ async function loadAdminData() {
     }
 
     state.adminData = data;
+    state.adminPage = data.page || 1;
     applyAdminTabUi(true);
     if (els.adminEmailBadge && data.email) {
       els.adminEmailBadge.textContent = `Signed in as admin (${data.email})`;
     }
     const s = data.stats || {};
+    if (els.adminStatUsers) els.adminStatUsers.textContent = String(s.totalUsers ?? 0);
     if (els.adminStatScans) els.adminStatScans.textContent = String(s.totalScans ?? 0);
-    if (els.adminStatToday) els.adminStatToday.textContent = String(s.todayScanEvents ?? 0);
     if (els.adminStatCache) els.adminStatCache.textContent = String(s.cacheEntriesCount ?? 0);
     if (els.adminStatFlagged) els.adminStatFlagged.textContent = String(s.flaggedPricesCount ?? 0);
     renderAdminSection();
@@ -3387,20 +3440,53 @@ function wireAccountAndDashboard() {
   if (els.adminRefreshBtn) {
     els.adminRefreshBtn.addEventListener('click', () => loadAdminData());
   }
+  let adminSearchTimer = null;
   if (els.adminSearchInput) {
-    els.adminSearchInput.addEventListener('input', () => renderAdminSection());
+    els.adminSearchInput.addEventListener('input', () => {
+      clearTimeout(adminSearchTimer);
+      adminSearchTimer = setTimeout(() => {
+        state.adminPage = 1;
+        loadAdminData();
+      }, 280);
+    });
+  }
+  if (els.adminFlaggedOnlyBtn) {
+    els.adminFlaggedOnlyBtn.addEventListener('click', () => {
+      state.adminFlaggedOnly = !state.adminFlaggedOnly;
+      state.adminPage = 1;
+      loadAdminData();
+    });
   }
   if (els.adminSubtabs) {
     els.adminSubtabs.addEventListener('click', (e) => {
       const btn = e.target.closest('.admin-subtab');
       if (!btn || !btn.dataset.section) return;
       state.adminSection = btn.dataset.section;
+      state.adminPage = 1;
+      if (els.adminSearchInput) els.adminSearchInput.value = '';
       els.adminSubtabs.querySelectorAll('.admin-subtab').forEach((b) => {
         const active = b === btn;
         b.classList.toggle('admin-subtab--active', active);
         b.setAttribute('aria-selected', String(active));
       });
-      renderAdminSection();
+      loadAdminData();
+    });
+  }
+  if (els.adminPrevPageBtn) {
+    els.adminPrevPageBtn.addEventListener('click', () => {
+      if ((state.adminPage || 1) > 1) {
+        state.adminPage -= 1;
+        loadAdminData();
+      }
+    });
+  }
+  if (els.adminNextPageBtn) {
+    els.adminNextPageBtn.addEventListener('click', () => {
+      const maxPages = state.adminData?.totalPages || 1;
+      if ((state.adminPage || 1) < maxPages) {
+        state.adminPage += 1;
+        loadAdminData();
+      }
     });
   }
   if (els.adminClearExpiredBtn) {
@@ -3731,7 +3817,7 @@ function initPwa() {
   syncOnlineState();
 
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('/sw.js').catch(() => {});
+    navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).catch(() => {});
   }
 }
 

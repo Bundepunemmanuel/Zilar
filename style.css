@@ -2623,4 +2623,25 @@ body {
   color: var(--red);
 }
 
+.admin-mini-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.admin-toggle--active {
+  background: var(--text);
+  color: var(--bg);
+  border-color: var(--text);
+}
+
+.admin-pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
 

@@ -1,9 +1,9 @@
-const SHELL_CACHE = 'zilar-shell-v1';
+const SHELL_CACHE = 'zilar-shell-v2';
 const SHELL_ASSETS = [
   '/',
   '/index.html',
-  '/style.css',
-  '/script.js',
+  '/style.css?v=2',
+  '/script.js?v=2',
   '/manifest.webmanifest',
   '/logo.png',
   '/favicon.png',
@@ -71,7 +71,7 @@ self.addEventListener('fetch', (event) => {
   // Navigation requests: network first so updates appear right away, fallback to cached shell offline.
   if (req.mode === 'navigate') {
     event.respondWith(
-      fetch(req)
+      fetch(req.url, { cache: 'no-cache', credentials: 'same-origin' })
         .then((res) => {
           if (res.ok && url.pathname === '/') {
             const copy = res.clone();
@@ -98,9 +98,9 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // HTML/CSS/JS/manifest: network first with cached fallback for offline resilience.
+  // HTML/CSS/JS/manifest: network first (revalidated) with cached fallback for offline resilience.
   event.respondWith(
-    fetch(req)
+    fetch(req.url, { cache: 'no-cache', credentials: 'same-origin' })
       .then((res) => {
         if (res.ok) {
           const copy = res.clone();
