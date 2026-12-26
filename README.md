@@ -1,4 +1,4 @@
-# Zilar — MVP
+# Zilar — MVP.
 
 Know before you buy. Snap a photo or type what you're buying, enter the asking
 price, and get an instant fair-price verdict backed by a live web search —
