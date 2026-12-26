@@ -81,6 +81,10 @@
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1z"/></svg>
         <span>Settings</span>
       </button>
+      <button class="workspace-tab" id="tabAdminBtn" type="button" data-tab="admin" aria-selected="false" hidden>
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+        <span>Admin</span>
+      </button>
     </nav>
 
     <!-- Screen-reader-only status announcer: updated at loading/result/error transitions -->
@@ -553,6 +557,54 @@
           <button class="secondary-btn settings-row-btn" id="settingsInstallBtn" type="button">Install</button>
         </div>
       </div>
+    </section>
+
+    <!-- ADMIN TAB (only shown when server confirms email is in ADMIN_EMAILS) -->
+    <section class="view" id="adminView" hidden>
+      <div class="admin-header">
+        <div>
+          <h1 class="headline">Admin</h1>
+          <p class="subhead" id="adminEmailBadge">Moderation, cache health, and product insights.</p>
+        </div>
+        <button class="secondary-btn settings-row-btn" id="adminRefreshBtn" type="button">Refresh</button>
+      </div>
+
+      <p class="inline-error" id="adminError" hidden></p>
+
+      <div class="admin-stats">
+        <div class="dashboard-stat-card">
+          <span class="dashboard-stat-value" id="adminStatScans">—</span>
+          <span class="dashboard-stat-label">Total scans</span>
+        </div>
+        <div class="dashboard-stat-card">
+          <span class="dashboard-stat-value" id="adminStatToday">—</span>
+          <span class="dashboard-stat-label">Today hits</span>
+        </div>
+        <div class="dashboard-stat-card">
+          <span class="dashboard-stat-value" id="adminStatCache">—</span>
+          <span class="dashboard-stat-label">Cached items</span>
+        </div>
+        <div class="dashboard-stat-card">
+          <span class="dashboard-stat-value" id="adminStatFlagged">—</span>
+          <span class="dashboard-stat-label">Flagged prices</span>
+        </div>
+      </div>
+
+      <div class="admin-subtabs" id="adminSubtabs" role="tablist" aria-label="Admin sections">
+        <button type="button" class="admin-subtab admin-subtab--active" data-section="prices" role="tab" aria-selected="true">Prices</button>
+        <button type="button" class="admin-subtab" data-section="cache" role="tab" aria-selected="false">Cache</button>
+        <button type="button" class="admin-subtab" data-section="scans" role="tab" aria-selected="false">Scans</button>
+        <button type="button" class="admin-subtab" data-section="products" role="tab" aria-selected="false">Products</button>
+      </div>
+
+      <div class="admin-toolbar">
+        <input type="search" id="adminSearchInput" class="dashboard-search-input" placeholder="Filter records…" aria-label="Filter admin records" />
+        <button type="button" class="secondary-btn settings-row-btn" id="adminClearExpiredBtn" hidden>Clear expired cache</button>
+      </div>
+
+      <p class="dashboard-loading" id="adminLoading" hidden>Loading admin data…</p>
+      <p class="dashboard-empty-state" id="adminEmptyState" hidden>No records found.</p>
+      <div class="dashboard-submitted-list" id="adminList"></div>
     </section>
 
     </div>

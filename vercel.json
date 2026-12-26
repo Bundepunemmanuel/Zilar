@@ -18,6 +18,7 @@
     { "source": "/prices", "destination": "/index.html" },
     { "source": "/submitted", "destination": "/index.html" },
     { "source": "/settings", "destination": "/index.html" },
+    { "source": "/admin", "destination": "/index.html" },
     { "source": "/confirm-email", "destination": "/index.html" }
   ],
   "functions": {

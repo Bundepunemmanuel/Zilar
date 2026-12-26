@@ -8,6 +8,7 @@ import configHandler from './api/config.js';
 import accountActionHandler from './api/account-action.js';
 import pricePageHandler from './api/price-page.js';
 import sitemapHandler from './api/sitemap.js';
+import adminHandler from './api/admin.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -25,6 +26,7 @@ app.all('/api/scan', (req, res) => scanHandler(req, res));
 app.all('/api/log-price', (req, res) => logPriceHandler(req, res));
 app.all('/api/config', (req, res) => configHandler(req, res));
 app.all('/api/account-action', (req, res) => accountActionHandler(req, res));
+app.all('/api/admin', (req, res) => adminHandler(req, res));
 app.get('/api/price-page', (req, res) => pricePageHandler(req, res));
 app.get('/api/sitemap', (req, res) => sitemapHandler(req, res));
 

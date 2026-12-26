@@ -20,6 +20,10 @@ const state = {
   flowStep: 0,
   activeDashboardScan: null,
   hasExplicitCurrencyParam: false,
+  isAdmin: false,
+  adminCheckedToken: null,
+  adminSection: 'prices',
+  adminData: null,
 };
 
 const MAX_IMAGE_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB, matches the message shown to the user
@@ -168,11 +172,26 @@ const els = {
   tabHistoryBtn: document.getElementById('tabHistoryBtn'),
   tabSubmittedBtn: document.getElementById('tabSubmittedBtn'),
   tabSettingsBtn: document.getElementById('tabSettingsBtn'),
+  tabAdminBtn: document.getElementById('tabAdminBtn'),
 
   historyView: document.getElementById('historyView'),
   submittedView: document.getElementById('submittedView'),
   submittedLoading: document.getElementById('submittedLoading'),
   settingsView: document.getElementById('settingsView'),
+  adminView: document.getElementById('adminView'),
+  adminRefreshBtn: document.getElementById('adminRefreshBtn'),
+  adminError: document.getElementById('adminError'),
+  adminEmailBadge: document.getElementById('adminEmailBadge'),
+  adminStatScans: document.getElementById('adminStatScans'),
+  adminStatToday: document.getElementById('adminStatToday'),
+  adminStatCache: document.getElementById('adminStatCache'),
+  adminStatFlagged: document.getElementById('adminStatFlagged'),
+  adminSubtabs: document.getElementById('adminSubtabs'),
+  adminSearchInput: document.getElementById('adminSearchInput'),
+  adminClearExpiredBtn: document.getElementById('adminClearExpiredBtn'),
+  adminLoading: document.getElementById('adminLoading'),
+  adminEmptyState: document.getElementById('adminEmptyState'),
+  adminList: document.getElementById('adminList'),
   settingsSignedInBlock: document.getElementById('settingsSignedInBlock'),
   settingsSignedOutBlock: document.getElementById('settingsSignedOutBlock'),
   settingsChangePasswordBtn: document.getElementById('settingsChangePasswordBtn'),
@@ -262,12 +281,14 @@ function syncActiveWorkspaceTab(view) {
   if (view === els.historyView) active = 'history';
   else if (view === els.submittedView) active = 'submitted';
   else if (view === els.settingsView) active = 'settings';
+  else if (view === els.adminView) active = 'admin';
 
   const tabMap = [
     [els.tabScannerBtn, 'scanner'],
     [els.tabHistoryBtn, 'history'],
     [els.tabSubmittedBtn, 'submitted'],
     [els.tabSettingsBtn, 'settings'],
+    [els.tabAdminBtn, 'admin'],
   ];
   tabMap.forEach(([btn, key]) => {
     if (!btn) return;
@@ -283,6 +304,7 @@ const VIEW_TO_PATH = new Map([
   [els.historyView, '/history'],
   [els.submittedView, '/prices'],
   [els.settingsView, '/settings'],
+  [els.adminView, '/admin'],
   [els.emailConfirmView, '/confirm-email'],
 ]);
 
@@ -327,6 +349,7 @@ function showView(view, options = {}) {
     els.historyView,
     els.submittedView,
     els.settingsView,
+    els.adminView,
   ].forEach((v) => {
     if (v) v.hidden = v !== view;
   });
@@ -2401,6 +2424,44 @@ function updateAccountButton(session) {
   if (els.dashboardAccountEmail) {
     els.dashboardAccountEmail.textContent = signedIn ? session.user.email || 'Account' : '';
   }
+
+  syncAdminTabVisibility(session);
+}
+
+function applyAdminTabUi(isAdmin) {
+  state.isAdmin = Boolean(isAdmin);
+  if (els.tabAdminBtn) els.tabAdminBtn.hidden = !state.isAdmin;
+  if (els.workspaceTabs) els.workspaceTabs.classList.toggle('workspace-tabs--admin', state.isAdmin);
+}
+
+async function syncAdminTabVisibility(session) {
+  const token = session?.access_token || null;
+  if (!token || !session?.user) {
+    state.adminCheckedToken = null;
+    state.adminData = null;
+    applyAdminTabUi(false);
+    return false;
+  }
+  if (state.adminCheckedToken === token) {
+    return state.isAdmin;
+  }
+  state.adminCheckedToken = token;
+  try {
+    const res = await fetch('/api/admin?check=1', {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (res.ok) {
+      applyAdminTabUi(true);
+      if (normalizeAppPath(window.location.pathname) === '/admin' && els.adminView?.hidden) {
+        openAdminTab({ replace: true });
+      }
+      return true;
+    }
+  } catch {
+    // Ignore transient errors — non-admins stay hidden
+  }
+  applyAdminTabUi(false);
+  return false;
 }
 
 // ---------- Dashboard rendering ----------
@@ -2750,11 +2811,281 @@ function openSettingsTab(navOptions = {}) {
   showView(els.settingsView, navOptions);
 }
 
+async function runAdminAction(payload) {
+  const authHeader = await getAuthHeader();
+  if (!authHeader.Authorization) {
+    throw new Error('Please sign in again.');
+  }
+  const res = await fetch('/api/admin', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeader },
+    body: JSON.stringify(payload),
+  });
+  const data = await safeParseJsonResponse(res);
+  if (!res.ok) {
+    throw new Error(data.error || 'Admin action failed.');
+  }
+  return data;
+}
+
+function renderAdminSection() {
+  if (!els.adminList || !els.adminEmptyState) return;
+  const data = state.adminData;
+  els.adminList.innerHTML = '';
+  els.adminEmptyState.hidden = true;
+
+  if (els.adminClearExpiredBtn) {
+    els.adminClearExpiredBtn.hidden = state.adminSection !== 'cache';
+  }
+  if (!data) return;
+
+  const q = (els.adminSearchInput?.value || '').trim().toLowerCase();
+  const makeRow = (titleText, metaText, pills = [], buttons = []) => {
+    const row = document.createElement('div');
+    row.className = 'admin-row';
+    const main = document.createElement('div');
+    main.className = 'admin-row-main';
+    const title = document.createElement('div');
+    title.className = 'admin-row-title';
+    title.textContent = titleText;
+    const meta = document.createElement('div');
+    meta.className = 'admin-row-meta';
+    meta.textContent = metaText;
+    main.appendChild(title);
+    main.appendChild(meta);
+
+    const actions = document.createElement('div');
+    actions.className = 'admin-row-actions';
+    pills.forEach(({ text, tone }) => {
+      const p = document.createElement('span');
+      p.className = `admin-pill${tone ? ` admin-pill--${tone}` : ''}`;
+      p.textContent = text;
+      actions.appendChild(p);
+    });
+    buttons.forEach(({ label, danger, href, onClick }) => {
+      if (href) {
+        const a = document.createElement('a');
+        a.className = 'admin-mini-btn';
+        a.href = href;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        a.textContent = label;
+        actions.appendChild(a);
+      } else {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = `admin-mini-btn${danger ? ' admin-mini-btn--danger' : ''}`;
+        b.textContent = label;
+        b.addEventListener('click', onClick);
+        actions.appendChild(b);
+      }
+    });
+
+    row.appendChild(main);
+    row.appendChild(actions);
+    return row;
+  };
+
+  let count = 0;
+
+  if (state.adminSection === 'prices') {
+    const rows = (data.prices || []).filter((r) => {
+      if (!q) return true;
+      return `${r.product_name || ''} ${r.brand || ''} ${r.city || ''} ${r.country || ''} ${r.flag_reason || ''}`
+        .toLowerCase()
+        .includes(q);
+    });
+    rows.forEach((r) => {
+      count++;
+      const place = [r.city, r.country].filter(Boolean).join(', ') || 'Unknown location';
+      const metaParts = [formatMoney(r.price_paid, r.currency || 'USD'), place, formatScanDate(r.created_at)];
+      if (r.flag_reason) metaParts.push(r.flag_reason);
+      const pills = r.flagged ? [{ text: 'Flagged', tone: 'flagged' }] : [{ text: 'Clean', tone: 'live' }];
+      const buttons = [
+        {
+          label: r.flagged ? 'Approve' : 'Flag',
+          onClick: async () => {
+            clearInlineError(els.adminError);
+            try {
+              await runAdminAction({ action: 'set_price_flag', entryId: String(r.id), flagged: !r.flagged });
+              await loadAdminData();
+            } catch (err) {
+              showInlineError(els.adminError, err.message);
+            }
+          },
+        },
+        {
+          label: 'Delete',
+          danger: true,
+          onClick: () => {
+            openConfirmModal({
+              title: 'Delete price entry?',
+              message: `Permanently delete ${formatMoney(r.price_paid, r.currency || 'USD')} for "${r.product_name || 'item'}"?`,
+              confirmLabel: 'Delete',
+              onConfirm: async () => {
+                await runAdminAction({ action: 'delete_submitted_price', entryId: String(r.id) });
+                await loadAdminData();
+              },
+            });
+          },
+        },
+      ];
+      els.adminList.appendChild(makeRow(r.product_name || 'Unknown product', metaParts.join(' · '), pills, buttons));
+    });
+  } else if (state.adminSection === 'cache') {
+    const rows = (data.cacheEntries || []).filter((r) => {
+      if (!q) return true;
+      return `${r.search_query || ''} ${r.condition || ''} ${r.currency || ''} ${r.mode || ''}`.toLowerCase().includes(q);
+    });
+    rows.forEach((r) => {
+      count++;
+      const meta = `${r.mode || 'check'} · ${r.condition || 'new'} · ${r.currency || 'USD'} · ${r.hit_count || 0} hits · ${formatScanDate(r.fetched_at)}`;
+      const pills = [r.expired ? { text: 'Expired', tone: 'expired' } : { text: 'Active', tone: 'live' }];
+      const buttons = [
+        {
+          label: 'Purge',
+          danger: true,
+          onClick: () => {
+            openConfirmModal({
+              title: 'Purge cached entry?',
+              message: `Delete cached scan for "${r.search_query}" so the next scan fetches fresh prices?`,
+              confirmLabel: 'Purge',
+              onConfirm: async () => {
+                await runAdminAction({ action: 'delete_cache_entry', cacheId: String(r.id) });
+                await loadAdminData();
+              },
+            });
+          },
+        },
+      ];
+      els.adminList.appendChild(makeRow(r.search_query || 'Cached query', meta, pills, buttons));
+    });
+  } else if (state.adminSection === 'scans') {
+    const rows = (data.recentScans || []).filter((r) => {
+      if (!q) return true;
+      return `${r.product_name || ''} ${r.brand || ''} ${r.city || ''} ${r.country || ''} ${r.verdict || ''}`
+        .toLowerCase()
+        .includes(q);
+    });
+    rows.forEach((r) => {
+      count++;
+      const place = [r.city, r.country].filter(Boolean).join(', ') || 'Unknown location';
+      const priceLabel =
+        r.mode === 'check' && r.asking_price != null
+          ? `Asked ${formatMoney(r.asking_price, r.currency || 'USD')}`
+          : r.best_price != null
+          ? `Best ${formatMoney(r.best_price, r.currency || 'USD')}`
+          : 'No price';
+      const meta = `${priceLabel} · ${r.condition || 'new'} · ${place} · ${formatScanDate(r.created_at)}`;
+      const verdictLabel = DASHBOARD_VERDICT_LABELS[r.verdict] || 'Checked';
+      const buttons = [
+        {
+          label: 'Delete',
+          danger: true,
+          onClick: () => {
+            openConfirmModal({
+              title: 'Delete user scan?',
+              message: `Remove "${r.product_name || 'this scan'}" and any stored photo from scans?`,
+              confirmLabel: 'Delete',
+              onConfirm: async () => {
+                await runAdminAction({ action: 'delete_scan', scanId: String(r.id) });
+                await loadAdminData();
+              },
+            });
+          },
+        },
+      ];
+      els.adminList.appendChild(makeRow(r.product_name || 'Scanned item', meta, [{ text: verdictLabel }], buttons));
+    });
+  } else if (state.adminSection === 'products') {
+    const rows = (data.topProducts || []).filter((r) => {
+      if (!q) return true;
+      return `${r.canonical_name || ''} ${r.brand || ''} ${r.canonical_slug || ''}`.toLowerCase().includes(q);
+    });
+    rows.forEach((r) => {
+      count++;
+      const meta = `${r.brand ? `${r.brand} · ` : ''}${r.canonical_slug} · Updated ${formatScanDate(r.updated_at)}`;
+      const pills = [{ text: `${r.scan_count || 0} scans`, tone: 'live' }];
+      const buttons = r.canonical_slug ? [{ label: 'Open guide', href: `/price/${encodeURIComponent(r.canonical_slug)}` }] : [];
+      els.adminList.appendChild(makeRow(r.canonical_name || 'Product', meta, pills, buttons));
+    });
+  }
+
+  if (count === 0) {
+    els.adminEmptyState.hidden = false;
+  }
+}
+
+async function loadAdminData() {
+  if (!supabaseClient) return;
+  const authHeader = await getAuthHeader();
+  if (!authHeader.Authorization) return;
+
+  if (els.adminError) clearInlineError(els.adminError);
+  if (els.adminLoading) els.adminLoading.hidden = false;
+  if (els.adminEmptyState) els.adminEmptyState.hidden = true;
+
+  try {
+    const res = await fetch('/api/admin', { headers: authHeader });
+    const data = await safeParseJsonResponse(res);
+    if (!res.ok) {
+      if (res.status === 401 || res.status === 403) {
+        applyAdminTabUi(false);
+        showView(hasScansLeft() ? els.scanView : els.lockedView, { replace: true });
+        return;
+      }
+      throw new Error(data.error || 'Could not load admin overview.');
+    }
+
+    state.adminData = data;
+    applyAdminTabUi(true);
+    if (els.adminEmailBadge && data.email) {
+      els.adminEmailBadge.textContent = `Signed in as admin (${data.email})`;
+    }
+    const s = data.stats || {};
+    if (els.adminStatScans) els.adminStatScans.textContent = String(s.totalScans ?? 0);
+    if (els.adminStatToday) els.adminStatToday.textContent = String(s.todayScanEvents ?? 0);
+    if (els.adminStatCache) els.adminStatCache.textContent = String(s.cacheEntriesCount ?? 0);
+    if (els.adminStatFlagged) els.adminStatFlagged.textContent = String(s.flaggedPricesCount ?? 0);
+    renderAdminSection();
+  } catch (err) {
+    if (els.adminError) showInlineError(els.adminError, err?.message || 'Could not load admin overview.');
+  } finally {
+    if (els.adminLoading) els.adminLoading.hidden = true;
+  }
+}
+
+async function openAdminTab(navOptions = {}) {
+  if (!supabaseClient) return;
+  showView(els.adminView, navOptions);
+  await loadAdminData();
+}
+
 async function routeToCurrentPath({ replace = false } = {}) {
   const path = normalizeAppPath(window.location.pathname);
 
   if (path === '/settings') {
     openSettingsTab({ replace });
+    return;
+  }
+
+  if (path === '/admin') {
+    if (!supabaseClient) {
+      showView(hasScansLeft() ? els.scanView : els.lockedView, { replace: true });
+      return;
+    }
+    const { data } = await supabaseClient.auth.getSession();
+    if (!data?.session?.user) {
+      showView(hasScansLeft() ? els.scanView : els.lockedView, { replace: true });
+      openAuthModal('login');
+      return;
+    }
+    const allowed = await syncAdminTabVisibility(data.session);
+    if (allowed) {
+      await openAdminTab({ replace });
+    } else {
+      showView(hasScansLeft() ? els.scanView : els.lockedView, { replace: true });
+    }
     return;
   }
 
@@ -3050,6 +3381,41 @@ function wireAccountAndDashboard() {
   if (els.tabSettingsBtn) {
     els.tabSettingsBtn.addEventListener('click', () => openSettingsTab());
   }
+  if (els.tabAdminBtn) {
+    els.tabAdminBtn.addEventListener('click', () => openAdminTab());
+  }
+  if (els.adminRefreshBtn) {
+    els.adminRefreshBtn.addEventListener('click', () => loadAdminData());
+  }
+  if (els.adminSearchInput) {
+    els.adminSearchInput.addEventListener('input', () => renderAdminSection());
+  }
+  if (els.adminSubtabs) {
+    els.adminSubtabs.addEventListener('click', (e) => {
+      const btn = e.target.closest('.admin-subtab');
+      if (!btn || !btn.dataset.section) return;
+      state.adminSection = btn.dataset.section;
+      els.adminSubtabs.querySelectorAll('.admin-subtab').forEach((b) => {
+        const active = b === btn;
+        b.classList.toggle('admin-subtab--active', active);
+        b.setAttribute('aria-selected', String(active));
+      });
+      renderAdminSection();
+    });
+  }
+  if (els.adminClearExpiredBtn) {
+    els.adminClearExpiredBtn.addEventListener('click', () => {
+      openConfirmModal({
+        title: 'Clear expired cache?',
+        message: 'Remove all expired market price cache entries from the database?',
+        confirmLabel: 'Clear cache',
+        onConfirm: async () => {
+          await runAdminAction({ action: 'clear_expired_cache' });
+          await loadAdminData();
+        },
+      });
+    });
+  }
 
   if (els.settingsSignInBtn) {
     els.settingsSignInBtn.addEventListener('click', () => openAuthModal('login'));
@@ -3220,7 +3586,7 @@ function wireAccountAndDashboard() {
     }
     if (!confirmationPageShown) {
       const initialPath = normalizeAppPath(window.location.pathname);
-      if (initialPath === '/history' || initialPath === '/prices' || initialPath === '/settings') {
+      if (initialPath === '/history' || initialPath === '/prices' || initialPath === '/settings' || initialPath === '/admin') {
         routeToCurrentPath({ replace: true });
       } else if (window.location.hash === '#') {
         window.history.replaceState({ path: '/' }, '', '/' + window.location.search);
