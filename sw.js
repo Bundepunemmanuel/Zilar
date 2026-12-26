@@ -58,6 +58,10 @@ self.addEventListener('fetch', (event) => {
     url.pathname.startsWith('/api/') ||
     url.pathname === '/price' ||
     url.pathname.startsWith('/price/') ||
+    url.pathname === '/privacy' ||
+    url.pathname === '/privacy.html' ||
+    url.pathname === '/terms' ||
+    url.pathname === '/terms.html' ||
     url.pathname === '/sitemap.xml' ||
     url.pathname === '/robots.txt'
   ) {

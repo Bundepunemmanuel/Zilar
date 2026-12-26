@@ -40,6 +40,8 @@ export default async function handler(req, res) {
 
   addUrl(`${origin}/`, { priority: '1.0', changefreq: 'daily' });
   addUrl(`${origin}/price`, { priority: '0.9', changefreq: 'daily' });
+  addUrl(`${origin}/privacy`, { priority: '0.3', changefreq: 'monthly' });
+  addUrl(`${origin}/terms`, { priority: '0.3', changefreq: 'monthly' });
 
   // 1. Canonical product guides from starter catalog (no duplicated FX currency clones)
   for (const item of SEO_STARTER_CATALOG) {

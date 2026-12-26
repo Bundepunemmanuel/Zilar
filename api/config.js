@@ -36,16 +36,20 @@ export default function handler(req, res) {
     }
   }
 
+  const rawEmail = (process.env.SUPPORT_EMAIL || '').trim();
+  const supportEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail) ? rawEmail : null;
+
   res.setHeader('Cache-Control', 'public, max-age=300');
   if (!configured || looksLikeServiceRole) {
     if (looksLikeServiceRole) {
       console.error('Refusing to expose SUPABASE_ANON_KEY because it has role=service_role.');
     }
-    return res.status(200).json({ supabaseUrl: null, supabaseAnonKey: null });
+    return res.status(200).json({ supabaseUrl: null, supabaseAnonKey: null, supportEmail });
   }
 
   return res.status(200).json({
     supabaseUrl: rawUrl,
     supabaseAnonKey: rawAnonKey,
+    supportEmail,
   });
 }

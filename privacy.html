@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Privacy Policy — Zilar</title>
+  <meta name="description" content="How Zilar handles photos, product links, location, accounts, and price submissions." />
+  <link rel="canonical" href="https://zilar.vercel.app/privacy" />
+  <meta name="robots" content="index, follow" />
+  <link rel="icon" type="image/png" href="/favicon.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
+  <script>try{if(localStorage.getItem('zilar_theme')==='dark')document.documentElement.setAttribute('data-theme','dark');}catch(e){}</script>
+  <style>
+    :root {
+      --bg: #ffffff;
+      --surface: #f7f7f9;
+      --border: #e2e1e8;
+      --ink: #111015;
+      --ink-muted: #656170;
+      --accent: #7c5cd6;
+      --accent-dark: #6746c4;
+    }
+    [data-theme="dark"] {
+      --bg: #0a090d;
+      --surface: #141219;
+      --border: #2c2736;
+      --ink: #f5f3f7;
+      --ink-muted: #a89fb3;
+      --accent: #9d7fe8;
+      --accent-dark: #7c5cd6;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      line-height: 1.65;
+      -webkit-font-smoothing: antialiased;
+    }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .wrap { max-width: 740px; margin: 0 auto; padding: 20px 16px 64px; }
+    .topbar {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      padding-bottom: 16px; border-bottom: 1px solid var(--border); margin-bottom: 28px;
+    }
+    .brand {
+      display: inline-flex; align-items: center; gap: 9px;
+      font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 18px; color: var(--ink);
+    }
+    .brand:hover { text-decoration: none; }
+    .nav-links { display: flex; align-items: center; gap: 14px; font-size: 14px; }
+    .nav-link { color: var(--ink-muted); font-weight: 500; }
+    .nav-link:hover { color: var(--ink); text-decoration: none; }
+    .icon-btn {
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 34px; height: 34px; border-radius: 9px;
+      border: 1px solid var(--border); background: var(--surface); color: var(--ink); cursor: pointer;
+    }
+    h1 {
+      font-family: 'Space Grotesk', sans-serif; font-size: clamp(26px, 4vw, 34px);
+      line-height: 1.15; margin: 0 0 8px; letter-spacing: -0.02em;
+    }
+    .updated { font-size: 13.5px; color: var(--ink-muted); margin: 0 0 28px; }
+    h2 {
+      font-family: 'Space Grotesk', sans-serif; font-size: 19px;
+      margin: 28px 0 10px; letter-spacing: -0.01em;
+    }
+    p { margin: 0 0 14px; color: var(--ink-muted); font-size: 15px; }
+    ul { margin: 0 0 16px; padding-left: 20px; display: grid; gap: 8px; }
+    li { color: var(--ink-muted); font-size: 15px; }
+    strong { color: var(--ink); font-weight: 600; }
+    .summary-box {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+      padding: 16px 18px; margin-bottom: 26px; font-size: 14.5px; color: var(--ink-muted);
+    }
+    .summary-box strong { display: block; margin-bottom: 4px; color: var(--ink); }
+    .footer {
+      margin-top: 40px; padding-top: 18px; border-top: 1px solid var(--border);
+      font-size: 13px; color: var(--ink-muted); display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="topbar">
+      <a href="/" class="brand"><img src="/logo.png" alt="" width="26" height="26" /><span>Zilar</span></a>
+      <nav class="nav-links">
+        <a href="/" class="nav-link">Scanner</a>
+        <a href="/price" class="nav-link">Price Guides</a>
+        <a href="/terms" class="nav-link">Terms</a>
+        <button id="legalThemeToggle" class="icon-btn" type="button" aria-label="Toggle color theme" title="Switch theme">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+        </button>
+      </nav>
+    </header>
+
+    <h1>Privacy Policy</h1>
+    <p class="updated">Effective December 26, 2026</p>
+
+    <div class="summary-box">
+      <strong>The short version</strong>
+      Zilar takes only what it needs to identify an item, look up live store prices near you, and save your scan history if you decide to make an account. We do not sell your personal info or show ads.
+    </div>
+
+    <h2>1. What Zilar receives when you run a check</h2>
+    <p>Depending on how you search, Zilar processes:</p>
+    <ul>
+      <li><strong>Photos and descriptions:</strong> Images you upload or paste, text descriptions, product links you paste, item condition, currency, and any asking price you type in.</li>
+      <li><strong>Signed-out checks:</strong> If you use Zilar without signing in, your photo is used to identify the product and is not saved to a personal history folder.</li>
+      <li><strong>Signed-in scan history:</strong> If you sign in, Zilar saves your scan results, verdicts, store links, and uploaded scan photos to your account so your History tab stays synced across devices.</li>
+    </ul>
+
+    <h2>2. Accounts and submitted prices</h2>
+    <ul>
+      <li><strong>Account details:</strong> Creating an account is optional. When you sign up, we store your email address and encrypted login credentials so you can stay signed in across devices.</li>
+      <li><strong>Prices you log:</strong> If you submit what you actually paid for an item after a scan, Zilar stores the price, currency, product name, and your city or country. Public price averages strip out your email and personal identity.</li>
+    </ul>
+
+    <h2>3. Location, limits, and browser storage</h2>
+    <ul>
+      <li><strong>City, country, and currency:</strong> Zilar estimates your rough region on load (or uses the city and country you enter manually) so store searches and exchange rates match where you shop.</li>
+      <li><strong>Daily scan limits:</strong> To enforce daily free scan limits and prevent spam, Zilar stores a one-way cryptographic hash of your IP address rather than keeping raw IP logs in scan counters.</li>
+      <li><strong>Browser storage &amp; analytics:</strong> Zilar uses browser storage for preferences like light/dark mode and offline shell caching, along with basic traffic and performance metrics.</li>
+    </ul>
+
+    <h2>4. Deleting your data</h2>
+    <p>You control what stays in your account:</p>
+    <ul>
+      <li>Open any saved item in <strong>History</strong> to delete an individual scan and its photo.</li>
+      <li>Remove individual entries from your <strong>Prices</strong> tab anytime.</li>
+      <li>Go to <strong>Settings &rarr; Delete account</strong> to permanently erase your account, saved scans, stored photos, and linked submissions.</li>
+    </ul>
+
+    <h2>5. Age limit &amp; updates</h2>
+    <p>Zilar is meant for users aged 13 and older (or the minimum legal age in your country). If this policy changes in a meaningful way, we will update the date at the top of this page.</p>
+
+    <h2>6. Questions</h2>
+    <p id="privacyContactLine">For privacy or deletion help beyond the controls in <a href="/settings">Settings</a>, reach out through our site contact details listed at <a href="https://zilar.vercel.app/">zilar.vercel.app</a>.</p>
+
+    <footer class="footer">
+      <span>Zilar — know if you're overpaying before you buy.</span>
+      <span><a href="/">Scanner</a> · <a href="/price">Price Guides</a> · <a href="/terms">Terms of Service</a></span>
+    </footer>
+  </div>
+
+  <script>
+    (function(){
+      var btn = document.getElementById('legalThemeToggle');
+      if (btn) {
+        btn.addEventListener('click', function(){
+          var dark = document.documentElement.getAttribute('data-theme') === 'dark';
+          var next = dark ? 'light' : 'dark';
+          if (next === 'dark') document.documentElement.setAttribute('data-theme', 'dark');
+          else document.documentElement.removeAttribute('data-theme');
+          try { localStorage.setItem('zilar_theme', next); } catch(e) {}
+        });
+      }
+      fetch('/api/config').then(function(r){ return r.ok ? r.json() : null; }).then(function(cfg){
+        if (cfg && cfg.supportEmail) {
+          var p = document.getElementById('privacyContactLine');
+          if (p) {
+            p.textContent = 'Questions or data requests? Email ';
+            var a = document.createElement('a');
+            a.href = 'mailto:' + cfg.supportEmail;
+            a.textContent = cfg.supportEmail;
+            p.appendChild(a);
+            p.appendChild(document.createTextNode(' or manage your data directly in Settings.'));
+          }
+        }
+      }).catch(function(){});
+    })();
+  </script>
+</body>
+</html>

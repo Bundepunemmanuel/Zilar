@@ -33,6 +33,8 @@ app.get('/sitemap.xml', (req, res) => sitemapHandler(req, res));
 app.get('/price', (req, res) => pricePageHandler(req, res));
 app.get('/price/:slug', (req, res) => pricePageHandler(req, res));
 app.get('/price/:slug/:currency', (req, res) => pricePageHandler(req, res));
+app.get('/privacy', (req, res) => res.sendFile(path.join(__dirname, 'privacy.html')));
+app.get('/terms', (req, res) => res.sendFile(path.join(__dirname, 'terms.html')));
 
 // Block direct static access to server source, SQL schemas, package manifests, or hidden files
 app.use((req, res, next) => {

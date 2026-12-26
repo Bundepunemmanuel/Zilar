@@ -532,7 +532,7 @@ async function renderDirectoryPage(req, origin) {
 
     <footer class="footer">
       <span>Zilar — instant fair-price verdict before you pay.</span>
-      <span><a href="/">Scanner</a> · <a href="/sitemap.xml">Sitemap</a></span>
+      <span><a href="/">Scanner</a> · <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> · <a href="/sitemap.xml">Sitemap</a></span>
     </footer>
   </div>
 
@@ -902,7 +902,7 @@ function renderProductPage(guide, origin) {
 
     <footer class="footer">
       <span>Zilar — instant fair-price verdict before you pay.</span>
-      <span><a href="/">Scanner</a> · <a href="/price">All Price Guides</a> · <a href="/sitemap.xml">Sitemap</a></span>
+      <span><a href="/">Scanner</a> · <a href="/price">All Price Guides</a> · <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> · <a href="/sitemap.xml">Sitemap</a></span>
     </footer>
   </div>
 
