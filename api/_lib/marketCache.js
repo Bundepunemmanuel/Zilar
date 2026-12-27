@@ -53,6 +53,8 @@ function pickMarketSnapshot(snapshot) {
     raw_fair_low: snapshot.raw_fair_low ?? null,
     raw_fair_high: snapshot.raw_fair_high ?? null,
     raw_fair_currency: snapshot.raw_fair_currency || null,
+    product_image: typeof snapshot.product_image === 'string' && snapshot.product_image ? snapshot.product_image : null,
+    verified_specifications: Array.isArray(snapshot.verified_specifications) ? snapshot.verified_specifications : [],
   };
 }
 

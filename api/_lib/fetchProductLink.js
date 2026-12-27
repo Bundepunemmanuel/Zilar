@@ -3,8 +3,9 @@ import net from 'node:net';
 import { sanitizeShortText } from './sanitize.js';
 
 const MAX_REDIRECTS = 2;
-const MAX_HTML_BYTES = 300 * 1024;
+const MAX_HTML_BYTES = 400 * 1024;
 const FETCH_TIMEOUT_MS = 3500;
+const LOGO_URL_PATTERN = /\b(logo|logotype|brand(?:ing|mark)?|favicon|icon|sprite|placeholder)\b/i;
 
 const BLOCKED_BOT_TITLE_PATTERN =
   /^(just a moment|attention required|access denied|robot check|are you a robot|403 forbidden|404 not found|page not found|security check|captcha|verify you are human|blocked|cloudflare)/i;
@@ -226,16 +227,153 @@ function parseMetaTags(html) {
   return tags;
 }
 
-function extractMetadataFromHtml(html) {
+function resolveValidImageUrl(candidate, baseUrl) {
+  if (typeof candidate !== 'string') return null;
+  const trimmed = decodeHtmlEntities(candidate).trim();
+  if (!trimmed || trimmed.startsWith('data:') || trimmed.startsWith('blob:')) return null;
+  try {
+    const resolved = new URL(trimmed, baseUrl);
+    if (resolved.protocol !== 'http:' && resolved.protocol !== 'https:') return null;
+    if (resolved.username || resolved.password) return null;
+    const host = resolved.hostname.toLowerCase();
+    if (
+      !host ||
+      host === 'localhost' ||
+      host.endsWith('.local') ||
+      host.endsWith('.internal') ||
+      host.endsWith('.localhost')
+    ) {
+      return null;
+    }
+    if (net.isIP(host.replace(/^\[|\]$/g, '')) && isBlockedIp(host)) return null;
+    const full = resolved.toString();
+    if (/\.svg(\?|$)/i.test(full)) return null;
+    if (LOGO_URL_PATTERN.test(resolved.pathname)) return null;
+    return full.length <= 1024 ? full : null;
+  } catch {
+    return null;
+  }
+}
+
+function extractProductImageRaw(product) {
+  if (!product?.image) return null;
+  const candidates = Array.isArray(product.image) ? product.image : [product.image];
+  for (const img of candidates) {
+    if (typeof img === 'string' && img.trim()) return img.trim();
+    if (img && typeof img === 'object') {
+      if (typeof img.url === 'string' && img.url.trim()) return img.url.trim();
+      if (typeof img.contentUrl === 'string' && img.contentUrl.trim()) return img.contentUrl.trim();
+    }
+  }
+  return null;
+}
+
+const MAX_EXTRACTED_SPECS = 24;
+const IGNORED_SPEC_LABELS = /^(price|qty|quantity|shipping|delivery|returns?|warranty\s+policy|seller|rating|reviews?|availability|stock|share|follow|add to cart|buy now|note|description|details|specifications|features|overview|warning)$/i;
+
+function pushExtractedSpec(target, seen, rawLabel, rawValue) {
+  if (target.length >= MAX_EXTRACTED_SPECS) return;
+  const label = sanitizeShortText(decodeHtmlEntities(String(rawLabel || '')), 60)
+    .replace(/[:\-\s]+$/, '')
+    .trim();
+  const value = sanitizeShortText(decodeHtmlEntities(String(rawValue || '')), 120).trim();
+  if (!label || !value || label.length < 2 || value.length < 1) return;
+  if (label.length > 48 || value.length > 100) return;
+  if (IGNORED_SPEC_LABELS.test(label)) return;
+  if (/^https?:\/\//i.test(value)) return;
+  const key = label.toLowerCase();
+  if (seen.has(key)) return;
+  seen.add(key);
+  target.push({ label, value });
+}
+
+function stripTags(str) {
+  if (typeof str !== 'string') return '';
+  return decodeHtmlEntities(str.replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' '));
+}
+
+function extractSpecsFromProductJsonLd(product, specs, seen) {
+  if (!product || typeof product !== 'object') return;
+  const directFields = [
+    ['Model', product.model],
+    ['MPN', product.mpn],
+    ['SKU', product.sku],
+    ['Color', product.color],
+    ['Material', product.material],
+    ['Size', typeof product.size === 'string' ? product.size : product.size?.name],
+    ['Weight', typeof product.weight === 'string' ? product.weight : product.weight?.value ? `${product.weight.value} ${product.weight.unitText || ''}`.trim() : null],
+    ['Category', typeof product.category === 'string' ? product.category : null],
+  ];
+  for (const [label, val] of directFields) {
+    if (typeof val === 'string' || typeof val === 'number') {
+      pushExtractedSpec(specs, seen, label, String(val));
+    }
+  }
+
+  const props = Array.isArray(product.additionalProperty) ? product.additionalProperty : [];
+  for (const prop of props) {
+    if (!prop || typeof prop !== 'object') continue;
+    const name = prop.name;
+    const val = prop.value !== undefined && prop.value !== null
+      ? prop.unitText
+        ? `${prop.value} ${prop.unitText}`
+        : String(prop.value)
+      : null;
+    if (name && val) {
+      pushExtractedSpec(specs, seen, name, val);
+    }
+  }
+}
+
+function extractSpecsFromHtml(html, specs, seen) {
+  if (!html || specs.length >= MAX_EXTRACTED_SPECS) return;
+  const safeHtml = html
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ');
+
+  // 1. Definition lists: <dt>Label</dt><dd>Value</dd>
+  const dlMatches = safeHtml.matchAll(/<dt\b[^>]*>([\s\S]{1,120}?)<\/dt>\s*<dd\b[^>]*>([\s\S]{1,220}?)<\/dd>/gi);
+  for (const m of dlMatches) {
+    pushExtractedSpec(specs, seen, stripTags(m[1]), stripTags(m[2]));
+    if (specs.length >= MAX_EXTRACTED_SPECS) return;
+  }
+
+  // 2. Table rows: <tr><th>Label</th><td>Value</td></tr> or <td>Label</td><td>Value</td>
+  const trMatches = safeHtml.matchAll(/<tr\b[^>]*>\s*<(th|td)\b[^>]*>([\s\S]{1,140}?)<\/\1>\s*<td\b[^>]*>([\s\S]{1,260}?)<\/td>\s*<\/tr>/gi);
+  for (const m of trMatches) {
+    const label = stripTags(m[2]);
+    const value = stripTags(m[3]);
+    if (label && value && label.split(/\s+/).length <= 5) {
+      pushExtractedSpec(specs, seen, label, value);
+      if (specs.length >= MAX_EXTRACTED_SPECS) return;
+    }
+  }
+
+  // 3. Key: Value list items: <li>Storage: 256GB</li>
+  const liMatches = safeHtml.matchAll(/<li\b[^>]*>([\s\S]{3,160}?)<\/li>/gi);
+  for (const m of liMatches) {
+    const text = stripTags(m[1]);
+    const kv = text.match(/^([A-Za-z][A-Za-z0-9\s/()&-]{1,32}):\s*(.{1,90})$/);
+    if (kv && kv[1].trim().split(/\s+/).length <= 4) {
+      pushExtractedSpec(specs, seen, kv[1], kv[2]);
+      if (specs.length >= MAX_EXTRACTED_SPECS) return;
+    }
+  }
+}
+
+function extractMetadataFromHtml(html, pageUrl = null) {
   let title = null;
   let brand = null;
   let description = null;
+  let image = null;
   let price = null;
   let currency = null;
   let condition = null;
   let siteName = null;
   let hasSingleProductSchema = false;
   let hasCollectionSchema = false;
+  const specs = [];
+  const seenSpecKeys = new Set();
 
   const ldMatches = html.matchAll(/<script[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi);
   for (const m of ldMatches) {
@@ -253,6 +391,12 @@ function extractMetadataFromHtml(html) {
       if (!description && typeof product.description === 'string') {
         description = decodeHtmlEntities(product.description);
       }
+      if (!image && pageUrl) {
+        const rawImg = extractProductImageRaw(product);
+        const validImg = resolveValidImageUrl(rawImg, pageUrl);
+        if (validImg) image = validImg;
+      }
+      extractSpecsFromProductJsonLd(product, specs, seenSpecKeys);
       const offer = extractOfferFromProduct(product);
       if (price == null && offer.price != null) price = offer.price;
       if (!currency && offer.currency) currency = offer.currency;
@@ -261,6 +405,8 @@ function extractMetadataFromHtml(html) {
       // Ignore malformed JSON-LD blocks
     }
   }
+
+  extractSpecsFromHtml(html, specs, seenSpecKeys);
 
   const meta = parseMetaTags(html);
   const ogType = (meta.get('og:type') || '').toLowerCase();
@@ -273,6 +419,22 @@ function extractMetadataFromHtml(html) {
   }
   if (!brand) brand = meta.get('product:brand') || meta.get('og:brand') || null;
   if (!description) description = meta.get('og:description') || meta.get('description') || null;
+  if (!image && pageUrl) {
+    const metaImageCandidates = [
+      meta.get('og:image:secure_url'),
+      meta.get('og:image'),
+      meta.get('og:image:url'),
+      meta.get('twitter:image'),
+      meta.get('twitter:image:src'),
+    ];
+    for (const rawImg of metaImageCandidates) {
+      const validImg = resolveValidImageUrl(rawImg, pageUrl);
+      if (validImg) {
+        image = validImg;
+        break;
+      }
+    }
+  }
   if (price == null) {
     price = parsePriceNumber(
       meta.get('product:price:amount') || meta.get('og:price:amount') || meta.get('price')
@@ -293,7 +455,9 @@ function extractMetadataFromHtml(html) {
   return {
     title: title ? sanitizeShortText(title, 200) : null,
     brand: brand ? sanitizeShortText(brand, 80) : null,
-    description: description ? sanitizeShortText(description, 400) : null,
+    description: description ? sanitizeShortText(description, 700) : null,
+    image,
+    specs,
     price,
     currency,
     condition,
@@ -554,7 +718,7 @@ export async function fetchProductLinkDetails(rawUrl) {
 
   const host = currentUrl.hostname.replace(/^www\./i, '');
   const urlSlugHint = extractSlugHint(currentUrl) || fallbackSlug;
-  const meta = html ? extractMetadataFromHtml(html) : {};
+  const meta = html ? extractMetadataFromHtml(html, currentUrl.toString()) : {};
 
   const nonProductCheck = detectNonProductPage(currentUrl, meta);
   if (nonProductCheck.isNonProduct) {
@@ -581,6 +745,8 @@ export async function fetchProductLinkDetails(rawUrl) {
     title: meta.title || null,
     brand: meta.brand || null,
     description: meta.description || null,
+    image: meta.image || null,
+    specs: Array.isArray(meta.specs) ? meta.specs : [],
     price: meta.price ?? null,
     currency: meta.currency || null,
     condition: meta.condition || null,

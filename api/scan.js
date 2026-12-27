@@ -4,12 +4,13 @@ import {
   sanitizeText,
   sanitizeShortText,
   sanitizeSpecs,
+  mergeSpecs,
   sanitizeNames,
   IDENTIFICATION_CONFIDENCE_LEVELS,
   UNCERTAINTY_REASONS,
 } from './_lib/sanitize.js';
 import { recordScanResult } from './_lib/scanHistory.js';
-import { getUserIdFromRequest } from './_lib/auth.js';
+import { getAuthenticatedUserFromRequest, isAdminUser } from './_lib/auth.js';
 import { resolveCanonicalProductId } from './_lib/canonicalProduct.js';
 import {
   buildMarketCacheKey,
@@ -60,14 +61,17 @@ function withTimeout(promise, ms, label) {
 // userId is optional — present for a signed-in request, null for an
 // anonymous one. See getModeCount in ipLimit.js for why this changes which
 // column the count actually follows.
-async function getScanStatus({ ipHash, userId }) {
+async function getScanStatus({ ipHash, userId, isAdmin = false }) {
   const count = await getModeCount({ ipHash, userId, modes: ['check', 'best'] });
+  if (isAdmin) {
+    return { used: count || 0, limit: null, unlimited: true, isAdmin: true, resetsAt: null };
+  }
   if (count == null) {
     // Fail open on a read error — a broken limit check should not block
     // real usage; the write step below is what actually matters.
-    return { used: 0, limit: FREE_SCAN_LIMIT, resetsAt: nextMidnightUTC() };
+    return { used: 0, limit: FREE_SCAN_LIMIT, unlimited: false, resetsAt: nextMidnightUTC() };
   }
-  return { used: count, limit: FREE_SCAN_LIMIT, resetsAt: nextMidnightUTC() };
+  return { used: count, limit: FREE_SCAN_LIMIT, unlimited: false, resetsAt: nextMidnightUTC() };
 }
 
 async function recordScan({ ipHash, userId, mode }) {
@@ -760,12 +764,14 @@ export default async function handler(req, res) {
   // anonymous request simply has no Authorization header, and this
   // resolves to null for it with no real delay (no network call happens
   // at all without a header to check).
-  const userId = await getUserIdFromRequest(req);
+  const authUser = await getAuthenticatedUserFromRequest(req);
+  const userId = authUser?.id || null;
+  const isAdmin = isAdminUser(authUser);
 
   // ---- GET: report scan status only, no side effects ----
   if (req.method === 'GET') {
     try {
-      const status = await getScanStatus({ ipHash, userId });
+      const status = await getScanStatus({ ipHash, userId, isAdmin });
       return res.status(200).json(status);
     } catch (err) {
       console.error('scan.js GET error:', err);
@@ -828,8 +834,8 @@ export default async function handler(req, res) {
     // This is the ONLY quota this endpoint consumes from, and it's consumed
     // only on a successful verdict below — never here, and never by the
     // separate identify step (see api/identify.js and api/_lib/ipLimit.js).
-    const status = await getScanStatus({ ipHash, userId });
-    if (status.used >= status.limit) {
+    const status = await getScanStatus({ ipHash, userId, isAdmin });
+    if (!status.unlimited && status.used >= status.limit) {
       return res.status(429).json({
         error: "You've used today's free checks. They reset at midnight UTC.",
         limitReached: true,
@@ -897,6 +903,8 @@ export default async function handler(req, res) {
     let rawFairHigh = null;
     let rawFairCurrency = displayCurrency;
     let sourceCount = 0;
+    let productImage = null;
+    let verifiedSpecsFromListings = [];
     let generatedAt = new Date().toISOString();
 
     const cachedMarket = await findCachedMarketScan(cacheKey);
@@ -913,6 +921,8 @@ export default async function handler(req, res) {
       rawFairHigh = snap.raw_fair_high;
       rawFairCurrency = snap.raw_fair_currency || displayCurrency;
       sourceCount = snap.source_count;
+      productImage = snap.product_image || rawSources.find((s) => s.image)?.image || null;
+      verifiedSpecsFromListings = Array.isArray(snap.verified_specifications) ? snap.verified_specifications : [];
       generatedAt = cachedMarket.fetchedAt || generatedAt;
     } else {
       // ---- Step 1: live web search — Tavily first, Exa only if Tavily fails or is empty ----
@@ -929,6 +939,13 @@ export default async function handler(req, res) {
           : 'No live search results were found for this item.';
 
       // ---- Step 2: write the result, grounded ONLY in the search results above ----
+      const knownSpecsLine =
+        safeSpecifications.length > 0
+          ? `\nCandidate specifications to check against listings: ${safeSpecifications
+              .slice(0, 15)
+              .map((s) => `${s.label}: ${s.value} (${s.confidence})`)
+              .join('; ')}\n`
+          : '';
       let verdictPrompt;
 
       if (scanMode === 'best') {
@@ -937,7 +954,7 @@ export default async function handler(req, res) {
 Item: ${safeProductName}${safeBrand ? ` (${safeBrand})` : ''}
 Condition: ${conditionLabel}
 Location: ${locationLine}
-Currency: ${currency}
+Currency: ${currency}${knownSpecsLine}
 
 Here are real, current web search results about this item or similar listings:
 
@@ -953,6 +970,10 @@ Using ONLY the information above — never invent a price or URL that isn't in t
    - Each entry needs: "name" (lead with platform or retailer, never an individual seller's personal name), "price", exact "url" given above, and "source_currency" (the 3-letter ISO code for whatever currency THIS specific listing's price is actually stated in — read the symbol/code next to the price in that result's own text, do NOT assume it is already ${currency}).
 4. Write a one-sentence "explanation" in plain language describing how you arrived at this.
 5. Never mention shipping, delivery costs, or the user's location in "notes" — a separate caveat already covers that. Use "notes" only for anything else worth flagging about this result, or leave it as an empty string if nothing else applies.
+6. Return "verified_specifications" checking specs directly stated in the matching listings above:
+   - Set "confidence" to "confirmed" ONLY when a matching listing explicitly states that exact spec value.
+   - Set "confidence" to "likely" when strongly supported for this exact model name but not spelled out in the listing snippets.
+   - Set "confidence" to "possible" or "unknown" if listings conflict or don't confirm it.
 
 Use only plain ASCII text in every field.
 
@@ -961,6 +982,7 @@ Respond with ONLY valid JSON, no markdown fences, no extra commentary, in exactl
   "confidence": "high" | "medium" | "insufficient_data",
   "confidence_basis": string,
   "sources": [{"name": string, "price": number, "source_currency": string, "url": string}],
+  "verified_specifications": [{"label": string, "value": string, "confidence": "confirmed" | "likely" | "possible" | "unknown"}],
   "explanation": string,
   "notes": string
 }`;
@@ -969,7 +991,7 @@ Respond with ONLY valid JSON, no markdown fences, no extra commentary, in exactl
 
 Item: ${safeProductName}${safeBrand ? ` (${safeBrand})` : ''}
 Condition: ${conditionLabel}
-Currency: ${currency}
+Currency: ${currency}${knownSpecsLine}
 
 Here are real, current web search results about this item or similar listings:
 
@@ -982,6 +1004,10 @@ Using ONLY the information above — never invent a price or URL that isn't in t
 4. List up to 5 representative listings FROM THE RESULTS ABOVE ONLY, sorted CHEAPEST FIRST, AT MOST ONE entry per unique URL (never repeat the same URL), excluding accessories/parts and labeling used/refurbished condition in "name" if applicable (e.g. "eBay (Used)"). Each needs "name" (lead with platform or retailer, never a person's name), "price", "source_currency" (3-letter ISO code read from that listing's own text), and the exact "url" given above.
 5. Write a one-sentence "explanation" in plain language summarizing the live market listings you compared against (do NOT include a specific asking price figure).
 6. Never mention shipping, delivery costs, or the user's location in "notes" — a separate caveat already covers that. Use "notes" only for anything else worth flagging about this result, or leave it as an empty string if nothing else applies.
+7. Return "verified_specifications" checking specs directly stated in the matching listings above:
+   - Set "confidence" to "confirmed" ONLY when a matching listing explicitly states that exact spec value.
+   - Set "confidence" to "likely" when strongly supported for this exact model name but not spelled out in the listing snippets.
+   - Set "confidence" to "possible" or "unknown" if listings conflict or don't confirm it.
 
 Use only plain ASCII text in every field.
 
@@ -993,6 +1019,7 @@ Respond with ONLY valid JSON, no markdown fences, no extra commentary, in exactl
   "fair_price_high": number or null,
   "fair_price_currency": string or null,
   "cheaper_sources": [{"name": string, "price": number, "source_currency": string, "url": string}],
+  "verified_specifications": [{"label": string, "value": string, "confidence": "confirmed" | "likely" | "possible" | "unknown"}],
   "explanation": string,
   "notes": string
 }`;
@@ -1035,6 +1062,13 @@ Respond with ONLY valid JSON, no markdown fences, no extra commentary, in exactl
         dedupeSourcesByUrl(attachImages(sanitizeNames(candidateList), searchResults))
       );
 
+      // Prefer an image from a matched product listing; fall back to any valid non-logo image from searchResults.
+      productImage =
+        rawSources.find((s) => typeof s.image === 'string' && isSafePublicHttpUrl(s.image) && !looksLikeLogoUrl(s.image))?.image ||
+        searchResults.find((r) => typeof r.image === 'string' && isSafePublicHttpUrl(r.image) && !looksLikeLogoUrl(r.image) && !/\.svg(\?|$)/i.test(r.image))?.image ||
+        null;
+      verifiedSpecsFromListings = sanitizeSpecs(parsed.verified_specifications);
+
       rawFairCurrency = sanitizeCurrencyCode(parsed.fair_price_currency, displayCurrency);
       const parsedLow = parsed.fair_price_low != null ? parseNumericPrice(parsed.fair_price_low) : NaN;
       const parsedHigh = parsed.fair_price_high != null ? parseNumericPrice(parsed.fair_price_high) : NaN;
@@ -1067,14 +1101,19 @@ Respond with ONLY valid JSON, no markdown fences, no extra commentary, in exactl
             raw_fair_low: rawFairLow,
             raw_fair_high: rawFairHigh,
             raw_fair_currency: rawFairCurrency,
+            product_image: productImage,
+            verified_specifications: verifiedSpecsFromListings,
           },
         });
       }
     }
 
+    const mergedSpecifications = mergeSpecs(safeSpecifications, verifiedSpecsFromListings);
+
     parsed.product_name = safeProductName;
     parsed.brand = safeBrand;
-    parsed.specifications = safeSpecifications;
+    parsed.specifications = mergedSpecifications;
+    parsed.product_image = productImage;
     parsed.source_count = sourceCount;
     parsed.confidence_basis = sanitizeText(parsed.confidence_basis);
     parsed.explanation = sanitizeText(parsed.explanation);

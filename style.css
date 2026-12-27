@@ -1110,6 +1110,11 @@ body {
   white-space: nowrap;
 }
 
+.spec-chip--confirmed {
+  background: rgba(34, 197, 94, 0.16);
+  color: var(--green);
+}
+
 .spec-chip--likely {
   background: var(--border);
   color: var(--text-muted);
@@ -1177,6 +1182,12 @@ body {
   border: 1px solid var(--border);
   margin-bottom: 16px;
   display: block;
+}
+
+.result-photo--listing {
+  object-fit: contain;
+  background: #ffffff;
+  padding: 10px;
 }
 
 .verdict-block {

@@ -89,6 +89,33 @@ export function sanitizeSpecs(list) {
   return Array.from(byCanonical.values());
 }
 
+export function mergeSpecs(baseSpecs, verifiedSpecs) {
+  const base = sanitizeSpecs(baseSpecs);
+  const extra = sanitizeSpecs(verifiedSpecs);
+  if (extra.length === 0) return base;
+  if (base.length === 0) return extra;
+
+  const byCanonical = new Map();
+  for (const spec of base) {
+    byCanonical.set(canonicalSpecLabel(spec.label), spec);
+  }
+  for (const spec of extra) {
+    const key = canonicalSpecLabel(spec.label);
+    const existing = byCanonical.get(key);
+    if (!existing) {
+      byCanonical.set(key, spec);
+      continue;
+    }
+    const existingRank = CONFIDENCE_RANK[existing.confidence] ?? 0;
+    const incomingRank = CONFIDENCE_RANK[spec.confidence] ?? 0;
+    // Upgrade confidence/value when live listings directly verify a spec; never downgrade an already-confirmed spec.
+    if (incomingRank > existingRank) {
+      byCanonical.set(key, spec);
+    }
+  }
+  return Array.from(byCanonical.values()).slice(0, MAX_SPEC_COUNT);
+}
+
 // ---------- Identification-confidence vocabulary ----------
 // Shared between identify.js (producing these values) and scan.js (which
 // may receive them back from the client alongside the rest of the resolved

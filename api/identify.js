@@ -1,4 +1,5 @@
 import { GoogleGenAI } from '@google/genai';
+import { getAuthenticatedUserFromRequest, isAdminUser } from './_lib/auth.js';
 import { hashIp, getModeCount, recordEvent } from './_lib/ipLimit.js';
 import { sanitizeShortText, sanitizeVersionCandidates, UNCERTAINTY_REASONS } from './_lib/sanitize.js';
 import { fetchProductLinkDetails } from './_lib/fetchProductLink.js';
@@ -86,6 +87,9 @@ ${textDescription ? `\nDescription from the user: ${textDescription}\n` : ''}
 
 6. Specifications & search_query rules:
    - Never bake unconfirmed guesses into "search_query".
+   - If the description includes details or "Listed specs" read directly from a product listing page, extract those specs accurately and mark their confidence as "confirmed".
+   - For standard specs strongly implied by the exact named model (not explicitly stated on the listing or object), label them "likely".
+   - Label uncertain or inferred specs as "possible" or "unknown" — never mark an unverified guess as "confirmed".
    - Every specification value must be a real best-guess (never literal "unknown" or "n/a") labeled honestly as "confirmed", "likely", "possible", or "unknown".
    - Use plain ASCII text only.
 
@@ -160,11 +164,15 @@ export default async function handler(req, res) {
   }
 
   const ipHash = hashIp(req);
+  const authUser = await getAuthenticatedUserFromRequest(req);
+  const isAdmin = isAdminUser(authUser);
 
   try {
-    const identifyUsed = await getModeCount({ ipHash, modes: ['identify'] });
-    if (identifyUsed != null && identifyUsed >= IDENTIFY_LIMIT) {
-      return res.status(429).json({ error: 'Too many identification attempts right now. Try again in a bit.' });
+    if (!isAdmin) {
+      const identifyUsed = await getModeCount({ ipHash, userId: authUser?.id || null, modes: ['identify'] });
+      if (identifyUsed != null && identifyUsed >= IDENTIFY_LIMIT) {
+        return res.status(429).json({ error: 'Too many identification attempts right now. Try again in a bit.' });
+      }
     }
 
     const { imageBase64, mimeType, textDescription, productUrl } = req.body || {};
@@ -207,6 +215,13 @@ export default async function handler(req, res) {
       if (linkDetails.brand) effectiveDescriptionParts.push(`Listed brand: ${linkDetails.brand}`);
       if (linkDetails.condition) effectiveDescriptionParts.push(`Listed condition: ${linkDetails.condition}`);
       if (linkDetails.description) effectiveDescriptionParts.push(`Listing summary: ${linkDetails.description}`);
+      if (Array.isArray(linkDetails.specs) && linkDetails.specs.length > 0) {
+        const formattedSpecs = linkDetails.specs
+          .slice(0, 20)
+          .map((s) => `${s.label}: ${s.value}`)
+          .join('; ');
+        effectiveDescriptionParts.push(`Listed specs: ${formattedSpecs}`);
+      }
       if (!linkDetails.title && linkDetails.urlSlugHint) {
         effectiveDescriptionParts.push(`Store URL keywords: ${linkDetails.urlSlugHint}`);
       }
@@ -215,7 +230,7 @@ export default async function handler(req, res) {
       effectiveDescriptionParts.push(trimmedText);
     }
     const effectiveDescription = effectiveDescriptionParts.length
-      ? sanitizeShortText(effectiveDescriptionParts.join(' | '), 700)
+      ? sanitizeShortText(effectiveDescriptionParts.join(' | '), 1400)
       : '';
 
     const hasImage = Boolean(imageBase64 && mimeType);
@@ -345,7 +360,7 @@ export default async function handler(req, res) {
       return res.status(502).json({ error: 'Could not identify this item. Try a clearer photo or a more detailed description.' });
     }
 
-    await recordEvent({ ipHash, mode: 'identify' });
+    await recordEvent({ ipHash, userId: authUser?.id || null, mode: 'identify' });
 
     let identificationConfidence = idData.identification_confidence === 'confirmed' ? 'confirmed' : 'uncertain';
     const finalBrandPrinted =
@@ -385,12 +400,15 @@ export default async function handler(req, res) {
       version_candidates: versionCandidates,
       ...(linkDetails
         ? {
+            product_image: linkDetails.image || null,
             extracted_from_link: {
               title: linkDetails.title || linkDetails.urlSlugHint || null,
               price: linkDetails.price ?? null,
               currency: linkDetails.currency || null,
               condition: linkDetails.condition || null,
               host: linkDetails.host || null,
+              image: linkDetails.image || null,
+              specs_count: Array.isArray(linkDetails.specs) ? linkDetails.specs.length : 0,
             },
           }
         : {}),

@@ -400,6 +400,10 @@ function renderScansLeftNote() {
     els.scansLeftNote.textContent = '';
     return;
   }
+  if (state.scanStatus.unlimited || state.scanStatus.limit == null) {
+    els.scansLeftNote.textContent = 'Unlimited admin checks';
+    return;
+  }
   const left = Math.max(state.scanStatus.limit - state.scanStatus.used, 0);
   els.scansLeftNote.textContent =
     left > 0
@@ -409,6 +413,7 @@ function renderScansLeftNote() {
 
 function hasScansLeft() {
   if (!state.scanStatus) return true; // optimistic until the first status check resolves
+  if (state.scanStatus.unlimited || state.scanStatus.limit == null) return true;
   return state.scanStatus.used < state.scanStatus.limit;
 }
 
@@ -990,9 +995,10 @@ async function startScan(mode) {
   els.submitScanBtn.disabled = true;
 
   try {
+    const authHeader = await getAuthHeader();
     const res = await fetch('/api/identify', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeader },
       body: JSON.stringify({
         imageBase64: state.photoBase64,
         mimeType: state.photoMimeType,
@@ -1395,17 +1401,23 @@ async function runFinalScan() {
     // We don't know the server's exact count, but we know it just
     // recorded one more successful scan for this IP — reflect that
     // immediately rather than waiting on a second round trip.
-    if (state.scanStatus) {
+    if (state.scanStatus && !state.scanStatus.unlimited && state.scanStatus.limit != null) {
       state.scanStatus = { ...state.scanStatus, used: state.scanStatus.used + 1 };
       renderScansLeftNote();
     }
 
-    // identification_caveat and identification_confidence both come from
-    // /api/identify, not /api/scan — fold them in here so they survive onto
-    // the result the user actually reads, instead of being known only
-    // during the version-picker/wizard steps.
+    // identification_caveat, identification_confidence, and any exact pasted
+    // listing image come from /api/identify; fall back to data.product_image
+    // from live listings when the user typed the product name (or the link
+    // blocked reading an image directly).
+    const listingImage =
+      identification.extracted_from_link?.image ||
+      identification.product_image ||
+      data.product_image ||
+      null;
     const resultData = {
       ...data,
+      product_image: listingImage,
       identification_caveat: identification.identification_caveat,
       identification_confidence: identification.identification_confidence,
       identification_confidence_note: identification.identification_confidence_note,
@@ -1644,10 +1656,22 @@ const SPEC_ICONS = {
 };
 
 const SPEC_CONFIDENCE_LABEL = {
-  likely: 'likely',
-  possible: 'possible',
-  unknown: 'unknown',
+  confirmed: 'High confidence',
+  likely: 'Likely',
+  possible: 'Possible',
+  unknown: 'Not verified',
 };
+
+function safeHttpImageUrl(rawUrl) {
+  if (typeof rawUrl !== 'string') return null;
+  try {
+    const u = new URL(rawUrl.trim());
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+    return u.toString();
+  } catch {
+    return null;
+  }
+}
 
 // listEl/sectionEl default to the result view's own elements, so every
 // existing call site (just renderSpecs(specifications)) is unaffected —
@@ -1669,24 +1693,36 @@ function renderSpecs(specifications, listEl = els.specsList, sectionEl = els.spe
     // Defaults to 'unknown' rather than 'confirmed' if the field is ever
     // missing — understating confidence is the safe direction here, not
     // the other way around.
-    const confidence = spec.confidence === 'confirmed' ? 'confirmed' : spec.confidence || 'unknown';
-    const icon = SPEC_ICONS[specIconKey(spec.label)] || SPEC_ICONS.generic;
+    const rawConf = typeof spec.confidence === 'string' ? spec.confidence : 'unknown';
+    const confidence = SPEC_CONFIDENCE_LABEL[rawConf] ? rawConf : 'unknown';
 
-    let valueHtml;
+    const iconEl = document.createElement('span');
+    iconEl.className = 'spec-icon';
+    iconEl.innerHTML = SPEC_ICONS[specIconKey(spec.label)] || SPEC_ICONS.generic;
+
+    const labelEl = document.createElement('span');
+    labelEl.className = 'spec-label';
+    labelEl.textContent = String(spec.label || '');
+
+    const valueEl = document.createElement('span');
+    valueEl.className = 'spec-value';
+
     if (isPlaceholderValue(spec.value)) {
-      // Never print the literal placeholder word as if it were a real
-      // value — one clean "not provided" state says the same thing
-      // without the redundant "unknown (Unknown)" double-up.
-      valueHtml = `<span class="spec-value-missing">Not provided</span>`;
+      const missingEl = document.createElement('span');
+      missingEl.className = 'spec-value-missing';
+      missingEl.textContent = 'Not provided';
+      valueEl.appendChild(missingEl);
     } else {
-      const chip =
-        confidence !== 'confirmed'
-          ? `<span class="spec-chip spec-chip--${confidence}">${SPEC_CONFIDENCE_LABEL[confidence] || confidence}</span>`
-          : '';
-      valueHtml = `${spec.value}${chip}`;
+      valueEl.appendChild(document.createTextNode(String(spec.value ?? '')));
+      const chipEl = document.createElement('span');
+      chipEl.className = `spec-chip spec-chip--${confidence}`;
+      chipEl.textContent = SPEC_CONFIDENCE_LABEL[confidence] || confidence;
+      valueEl.appendChild(chipEl);
     }
 
-    row.innerHTML = `<span class="spec-icon">${icon}</span><span class="spec-label">${spec.label}</span><span class="spec-value">${valueHtml}</span>`;
+    row.appendChild(iconEl);
+    row.appendChild(labelEl);
+    row.appendChild(valueEl);
     listEl.appendChild(row);
   });
   sectionEl.hidden = false;
@@ -1716,10 +1752,27 @@ const CONFIDENCE_LABEL = {
 };
 
 function renderResult(data, askingPrice, currency, mode) {
+  const safeListingImage = safeHttpImageUrl(data.product_image);
+  els.resultPhoto.onerror = null;
   if (state.photoBase64 && state.photoMimeType) {
+    els.resultPhoto.classList.remove('result-photo--listing');
+    els.resultPhoto.removeAttribute('referrerpolicy');
+    els.resultPhoto.alt = data.product_name || 'Scanned item';
     els.resultPhoto.src = `data:${state.photoMimeType};base64,${state.photoBase64}`;
     els.resultPhoto.hidden = false;
+  } else if (safeListingImage) {
+    els.resultPhoto.classList.add('result-photo--listing');
+    els.resultPhoto.referrerPolicy = 'no-referrer';
+    els.resultPhoto.alt = data.product_name || 'Product listing image';
+    els.resultPhoto.onerror = () => {
+      els.resultPhoto.hidden = true;
+      els.resultPhoto.removeAttribute('src');
+    };
+    els.resultPhoto.src = safeListingImage;
+    els.resultPhoto.hidden = false;
   } else {
+    els.resultPhoto.classList.remove('result-photo--listing');
+    els.resultPhoto.removeAttribute('src');
     els.resultPhoto.hidden = true;
   }
 
@@ -2459,6 +2512,9 @@ async function syncAdminTabVisibility(session) {
     });
     if (res.ok) {
       applyAdminTabUi(true);
+      if (!state.scanStatus?.unlimited) {
+        refreshScanStatus();
+      }
       if (normalizeAppPath(window.location.pathname) === '/admin' && els.adminView?.hidden) {
         openAdminTab({ replace: true });
       }
