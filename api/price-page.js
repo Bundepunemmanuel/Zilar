@@ -171,14 +171,30 @@ function baseStyles() {
       padding: 11px 0; border-bottom: 1px solid var(--border); font-size: 14px;
     }
     .list-row:last-child { border-bottom: 0; }
-    .directory-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(235px, 1fr)); gap: 12px; }
+    .hero-head { display: flex; align-items: center; gap: 18px; margin-bottom: 18px; }
+    .hero-head h1 { margin-bottom: 4px; }
+    .hero-head .subtitle { margin-bottom: 0; }
+    .hero-photo-wrap {
+      flex-shrink: 0; width: 108px; height: 108px; border-radius: 14px;
+      background: #ffffff; border: 1px solid var(--border); padding: 8px;
+      display: flex; align-items: center; justify-content: center; overflow: hidden;
+    }
+    .hero-photo-wrap img { width: 100%; height: 100%; object-fit: contain; display: block; }
+    .directory-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(245px, 1fr)); gap: 12px; }
     .dir-card {
-      display: block; padding: 15px; border-radius: 12px; background: var(--surface);
+      display: flex; align-items: center; gap: 12px; padding: 14px; border-radius: 12px; background: var(--surface);
       border: 1px solid var(--border); color: var(--ink); transition: border-color 0.15s ease;
     }
     .dir-card:hover { border-color: var(--accent); text-decoration: none; }
+    .dir-thumb-wrap {
+      flex-shrink: 0; width: 54px; height: 54px; border-radius: 10px;
+      background: #ffffff; border: 1px solid var(--border); padding: 4px;
+      display: flex; align-items: center; justify-content: center; overflow: hidden;
+    }
+    .dir-thumb-wrap img { width: 100%; height: 100%; object-fit: contain; display: block; }
+    .dir-body { min-width: 0; flex: 1; }
     .dir-cat { font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--ink-muted); margin-bottom: 4px; font-weight: 600; }
-    .dir-name { font-weight: 600; font-size: 15px; margin-bottom: 6px; }
+    .dir-name { font-weight: 600; font-size: 15px; margin-bottom: 4px; }
     .dir-price { font-size: 13px; color: var(--ink-muted); }
     .empty-msg { display: none; padding: 28px; text-align: center; color: var(--ink-muted); border: 1px dashed var(--border); border-radius: 12px; margin-top: 12px; }
     .related-grid { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -224,6 +240,58 @@ function themeToggleScript() {
   </script>`;
 }
 
+const LOGO_IMG_PATTERN = /\b(logo|logotype|brand(?:ing|mark)?|favicon|icon|sprite|placeholder)\b/i;
+
+function safeProductImageUrl(rawUrl) {
+  if (typeof rawUrl !== 'string') return null;
+  const trimmed = rawUrl.trim();
+  if (!trimmed || trimmed.length > 1024 || trimmed.startsWith('data:') || trimmed.startsWith('blob:')) return null;
+  try {
+    const u = new URL(trimmed);
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+    if (u.username || u.password) return null;
+    const host = u.hostname.toLowerCase();
+    if (!host || host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal')) return null;
+    if (
+      /^(127\.|10\.|192\.168\.|169\.254\.|0\.)/.test(host) ||
+      /^172\.(1[6-9]|2\d|3[01])\./.test(host) ||
+      host === '::1' ||
+      host.startsWith('fc') ||
+      host.startsWith('fd') ||
+      host.startsWith('fe80:')
+    ) {
+      return null;
+    }
+    const full = u.toString();
+    if (/\.svg(\?|$)/i.test(full) || LOGO_IMG_PATTERN.test(u.pathname)) return null;
+    return full;
+  } catch {
+    return null;
+  }
+}
+
+function pickBestImageFromSnapshot(snap) {
+  if (!snap || typeof snap !== 'object') return null;
+  const direct = safeProductImageUrl(snap.product_image);
+  if (direct) return direct;
+  if (Array.isArray(snap.raw_sources)) {
+    for (const s of snap.raw_sources) {
+      const candidate = safeProductImageUrl(s?.image);
+      if (candidate) return candidate;
+    }
+  }
+  return null;
+}
+
+function pickBestImageFromListings(listings) {
+  if (!Array.isArray(listings)) return null;
+  for (const s of listings) {
+    const candidate = safeProductImageUrl(s?.image);
+    if (candidate) return candidate;
+  }
+  return null;
+}
+
 async function fetchProductGuideData(slug, targetCurrency) {
   const starter = SEO_STARTER_BY_SLUG.get(slug) || null;
   const supabase = getSupabaseClient();
@@ -231,6 +299,7 @@ async function fetchProductGuideData(slug, targetCurrency) {
   let dbProduct = null;
   let cachedRows = [];
   let communityRows = [];
+  let scanListingRows = [];
 
   if (supabase) {
     try {
@@ -242,7 +311,7 @@ async function fetchProductGuideData(slug, targetCurrency) {
 
       if (prod?.id) {
         dbProduct = prod;
-        const [{ data: cacheData }, { data: priceData }] = await Promise.all([
+        const [{ data: cacheData }, { data: priceData }, { data: scanData }] = await Promise.all([
           supabase
             .from('market_price_cache')
             .select('condition, currency, payload_json, fetched_at')
@@ -256,9 +325,16 @@ async function fetchProductGuideData(slug, targetCurrency) {
             .eq('flagged', false)
             .order('created_at', { ascending: false })
             .limit(10),
+          supabase
+            .from('scans')
+            .select('listings, created_at')
+            .eq('product_id', prod.id)
+            .order('created_at', { ascending: false })
+            .limit(4),
         ]);
         cachedRows = Array.isArray(cacheData) ? cacheData : [];
         communityRows = Array.isArray(priceData) ? priceData : [];
+        scanListingRows = Array.isArray(scanData) ? scanData : [];
       }
     } catch {
       // Fail open so SEO starter pages still render if optional DB columns/tables differ
@@ -280,6 +356,7 @@ async function fetchProductGuideData(slug, targetCurrency) {
   let liveUsedUsd = null;
   let liveRefurbUsd = null;
   let rawListings = [];
+  let productImage = null;
   let lastUpdatedIso = dbProduct?.updated_at || null;
   const nativeCurrencies = new Set();
 
@@ -287,6 +364,9 @@ async function fetchProductGuideData(slug, targetCurrency) {
     const snap = row?.payload_json || {};
     if (!lastUpdatedIso || (row.fetched_at && row.fetched_at > lastUpdatedIso)) {
       lastUpdatedIso = row.fetched_at;
+    }
+    if (!productImage) {
+      productImage = pickBestImageFromSnapshot(snap);
     }
     const rowCurr = String(snap.raw_fair_currency || row.currency || '').toUpperCase();
     if (SEO_CURRENCY_MAP.has(rowCurr)) {
@@ -307,6 +387,13 @@ async function fetchProductGuideData(slug, targetCurrency) {
           if (row.condition === 'refurbished' && !liveRefurbUsd) liveRefurbUsd = pair;
         }
       }
+    }
+  }
+
+  if (!productImage) {
+    for (const sRow of scanListingRows) {
+      productImage = pickBestImageFromListings(sRow?.listings);
+      if (productImage) break;
     }
   }
 
@@ -378,6 +465,7 @@ async function fetchProductGuideData(slug, targetCurrency) {
     listings: convertedListings,
     communityRows,
     nativeCurrencies: Array.from(nativeCurrencies),
+    productImage,
     hasLiveData,
     hasLiveMarketScan,
     hasNativeCurrencyData,
@@ -389,15 +477,47 @@ async function fetchProductGuideData(slug, targetCurrency) {
 async function renderDirectoryPage(req, origin) {
   const supabase = getSupabaseClient();
   let extraProducts = [];
+  const imageBySlug = new Map();
   if (supabase) {
     try {
-      const { data } = await supabase
+      const { data: allProds } = await supabase
         .from('products')
-        .select('canonical_slug, canonical_name, brand, scan_count')
-        .gte('scan_count', 2)
+        .select('id, canonical_slug, canonical_name, brand, scan_count')
         .order('scan_count', { ascending: false })
-        .limit(80);
-      if (Array.isArray(data)) extraProducts = data;
+        .limit(160);
+      const prodList = Array.isArray(allProds) ? allProds : [];
+      extraProducts = prodList.filter((p) => (p.scan_count || 0) >= 2).slice(0, 80);
+
+      const idToSlug = new Map(prodList.filter((p) => p.id && p.canonical_slug).map((p) => [p.id, p.canonical_slug]));
+      const prodIds = Array.from(idToSlug.keys());
+      if (prodIds.length > 0) {
+        const [{ data: cacheImgs }, { data: scanImgs }] = await Promise.all([
+          supabase
+            .from('market_price_cache')
+            .select('product_id, payload_json, fetched_at')
+            .in('product_id', prodIds)
+            .order('fetched_at', { ascending: false })
+            .limit(240),
+          supabase
+            .from('scans')
+            .select('product_id, listings, created_at')
+            .in('product_id', prodIds)
+            .order('created_at', { ascending: false })
+            .limit(200),
+        ]);
+        for (const row of Array.isArray(cacheImgs) ? cacheImgs : []) {
+          const s = idToSlug.get(row.product_id);
+          if (!s || imageBySlug.has(s)) continue;
+          const img = pickBestImageFromSnapshot(row.payload_json);
+          if (img) imageBySlug.set(s, img);
+        }
+        for (const row of Array.isArray(scanImgs) ? scanImgs : []) {
+          const s = idToSlug.get(row.product_id);
+          if (!s || imageBySlug.has(s)) continue;
+          const img = pickBestImageFromListings(row.listings);
+          if (img) imageBySlug.set(s, img);
+        }
+      }
     } catch {
       // Ignore optional DB read issues
     }
@@ -415,6 +535,7 @@ async function renderDirectoryPage(req, origin) {
       name: item.name,
       category: item.category,
       group: guideMeta.group,
+      image: imageBySlug.get(item.slug) || null,
       newUsd: item.newUsd,
       priceHint: `New est. ${formatMoney(item.newUsd[0], 'USD')} – ${formatMoney(item.newUsd[1], 'USD')}`,
       searchKey: `${item.name} ${item.brand || ''} ${item.category} ${guideMeta.group}`.toLowerCase(),
@@ -429,6 +550,7 @@ async function renderDirectoryPage(req, origin) {
       name: p.canonical_name,
       category: p.brand || 'Community Scanned',
       group: 'Community Scanned',
+      image: imageBySlug.get(p.canonical_slug) || null,
       newUsd: null,
       priceHint: `${p.scan_count} live store scans`,
       searchKey: `${p.canonical_name} ${p.brand || ''} community`.toLowerCase(),
@@ -526,9 +648,16 @@ async function renderDirectoryPage(req, origin) {
       ${cards
         .map(
           (c) => `<a class="dir-card" href="/price/${escapeHtml(c.slug)}" data-search="${escapeHtml(c.searchKey)}" data-group="${escapeHtml(c.group)}" data-low="${c.newUsd ? c.newUsd[0] : ''}" data-high="${c.newUsd ? c.newUsd[1] : ''}">
-            <div class="dir-cat">${escapeHtml(c.category)}</div>
-            <div class="dir-name">${escapeHtml(c.name)}</div>
-            <div class="dir-price">${escapeHtml(c.priceHint)}</div>
+            ${
+              c.image
+                ? `<div class="dir-thumb-wrap"><img src="${escapeHtml(c.image)}" alt="${escapeHtml(c.name)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.parentElement.remove()" /></div>`
+                : ''
+            }
+            <div class="dir-body">
+              <div class="dir-cat">${escapeHtml(c.category)}</div>
+              <div class="dir-name">${escapeHtml(c.name)}</div>
+              <div class="dir-price">${escapeHtml(c.priceHint)}</div>
+            </div>
           </a>`
         )
         .join('')}
@@ -625,6 +754,7 @@ function renderProductPage(guide, origin) {
     listings,
     communityRows,
     nativeCurrencies,
+    productImage,
     hasLiveData,
     hasLiveMarketScan,
     hasNativeCurrencyData,
@@ -656,6 +786,7 @@ function renderProductPage(guide, origin) {
           '@type': 'Product',
           name: productName,
           category,
+          ...(productImage ? { image: productImage } : {}),
           ...(brand ? { brand: { '@type': 'Brand', name: brand } } : {}),
           offers: {
             '@type': 'AggregateOffer',
@@ -782,8 +913,17 @@ function renderProductPage(guide, origin) {
     </header>
 
     <div class="crumbs"><a href="/">Home</a> / <a href="/price">Price Guides</a> / <span>${escapeHtml(productName)}</span></div>
-    <h1>${escapeHtml(productName)}</h1>
-    <p class="subtitle">${escapeHtml(updatedLabel)}</p>
+    <div class="hero-head">
+      ${
+        productImage
+          ? `<div class="hero-photo-wrap"><img src="${escapeHtml(productImage)}" alt="${escapeHtml(productName)}" referrerpolicy="no-referrer" onerror="this.parentElement.remove()" /></div>`
+          : ''
+      }
+      <div>
+        <h1>${escapeHtml(productName)}</h1>
+        <p class="subtitle">${escapeHtml(updatedLabel)}</p>
+      </div>
+    </div>
 
     <div class="currency-bar" id="currSwitcher" aria-label="Currency selector">
       ${SEO_CURRENCIES.map((c) => {
