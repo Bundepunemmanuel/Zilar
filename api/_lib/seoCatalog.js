@@ -117,6 +117,15 @@ export const CATEGORY_BUYING_GUIDES = {
     ],
     priceDrivers: 'RAM and SSD upgrades, processor tier, battery wear, and remaining manufacturer warranty.',
   },
+  'Monitors & Displays': {
+    group: 'Monitors & Tech',
+    checks: [
+      'Confirm the exact model code, screen size, panel type (IPS, VA, OLED, TN), native resolution, and max refresh rate (Hz).',
+      'Inspect solid white, black, and color test screens for dead or stuck pixels, backlight bleed, or vertical banding before paying.',
+      'Test every HDMI, DisplayPort, USB-C power-delivery port, built-in speaker, and stand tilt or height adjustment.',
+    ],
+    priceDrivers: 'Panel technology (IPS/OLED vs VA/TN), resolution and refresh rate (Hz), USB-C power delivery, and regional shipping costs.',
+  },
   Tablets: {
     group: 'Laptops & Tablets',
     checks: [
@@ -229,6 +238,32 @@ export const CATEGORY_BUYING_GUIDES = {
 
 export function getCategoryGuide(category) {
   return CATEGORY_BUYING_GUIDES[category] || CATEGORY_BUYING_GUIDES.Default;
+}
+
+const CATEGORY_INFERENCE_RULES = [
+  ['Monitors & Displays', /\b(monitor|display|ultrawide|odyssey|essential\s+monitor|gaming\s+monitor|proart|ultrasharp)\b/i],
+  ['Wearables', /\b(smartwatch|smart\s*watch|apple\s*watch|galaxy\s*watch|garmin|fitbit|whoop|oura)\b/i],
+  ['Audio', /\b(headphone|earbud|earphone|airpods|soundbar|speaker|subwoofer|microphone|wh-?\d{3,4}|quietcomfort|galaxy\s+buds|beats\s+studio)\b/i],
+  ['Laptops', /\b(laptop|macbook|thinkpad|ideapad|chromebook|ultrabook|vivobook|zenbook|spectre|xps\s*\d+|rog\s+zephyrus|surface\s+laptop)\b/i],
+  ['Tablets', /\b(tablet|ipad|galaxy\s+tab|fire\s+hd|surface\s+pro|remarkable)\b/i],
+  ['Smartphones', /\b(iphone|smartphone|galaxy\s+[saefz]\d+|pixel\s+\d|redmi|poco\b|oneplus|xperia|moto\s+[ge]\d*)\b/i],
+  ['Gaming', /\b(playstation|ps5|ps4|xbox|nintendo\s+switch|steam\s+deck|meta\s+quest|dualsense|controller|console)\b/i],
+  ['Cameras', /\b(camera|dslr|mirrorless|gopro|drone|mavic|osmo|eos\s+r\d*|zv-e\d+|camcorder)\b/i],
+  ['Sneakers', /\b(sneaker|trainer|air\s+force|dunk\s+low|air\s+jordan|samba\s+og|yeezy|air\s+max|new\s+balance\s+\d+|ultraboost)\b/i],
+  ['Beauty & Home', /\b(airwrap|supersonic|hair\s+dryer|straightener|curler|shaver|epilator)\b/i],
+  ['Home', /\b(vacuum|air\s+fryer|espresso|coffee\s+maker|blender|air\s+purifier|humidifier|microwave|refrigerator|washer)\b/i],
+  ['Power & Tech', /\b(power\s+station|solar\s+generator|starlink|ecoflow|jackery|bluetti|inverter)\b/i],
+  ['Tech', /\b(mouse|keyboard|router|ssd\b|nvme|charger|power\s+bank|kindle|e-reader|webcam|docking\s+station|graphics\s+card|rtx\s*\d+)\b/i],
+  ['Lifestyle', /\b(tumbler|quencher|flask|backpack|luggage|suitcase)\b/i],
+];
+
+export function inferProductCategory(productName, brand = null) {
+  const haystack = `${String(productName || '')} ${String(brand || '')}`.trim();
+  if (!haystack) return null;
+  for (const [category, pattern] of CATEGORY_INFERENCE_RULES) {
+    if (pattern.test(haystack)) return category;
+  }
+  return null;
 }
 
 export function deriveRefurbRange(newRange, usedRange) {

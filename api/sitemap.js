@@ -68,8 +68,8 @@ export default async function handler(req, res) {
         }
       }
 
-      // Query optional cache + crowdsourced tables independently so a missing column never drops results
-      const [cacheRes, crowdRes] = await Promise.allSettled([
+      // Query optional cache + crowdsourced + scans tables independently so a missing column never drops results
+      const [cacheRes, crowdRes, scansRes] = await Promise.allSettled([
         supabase
           .from('market_price_cache')
           .select('product_id, currency, fetched_at')
@@ -83,12 +83,19 @@ export default async function handler(req, res) {
           .not('product_id', 'is', null)
           .order('created_at', { ascending: false })
           .limit(500),
+        supabase
+          .from('scans')
+          .select('product_id, created_at')
+          .not('product_id', 'is', null)
+          .order('created_at', { ascending: false })
+          .limit(500),
       ]);
 
       const cacheRows = cacheRes.status === 'fulfilled' && Array.isArray(cacheRes.value?.data) ? cacheRes.value.data : [];
       const crowdRows = crowdRes.status === 'fulfilled' && Array.isArray(crowdRes.value?.data) ? crowdRes.value.data : [];
+      const scanRows = scansRes.status === 'fulfilled' && Array.isArray(scansRes.value?.data) ? scansRes.value.data : [];
 
-      for (const row of [...cacheRows, ...crowdRows]) {
+      for (const row of [...cacheRows, ...crowdRows, ...scanRows]) {
         const slug = slugById.get(row.product_id);
         if (!slug) continue;
         const ts = row.fetched_at || row.created_at;

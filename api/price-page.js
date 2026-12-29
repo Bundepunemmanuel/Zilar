@@ -6,6 +6,7 @@ import {
   SEO_CURRENCIES,
   SEO_CURRENCY_MAP,
   getCategoryGuide,
+  inferProductCategory,
   deriveRefurbRange,
   buildConciseTitle,
   getUsdRatesMap,
@@ -172,6 +173,11 @@ function baseStyles() {
       padding: 11px 0; border-bottom: 1px solid var(--border); font-size: 14px;
     }
     .list-row:last-child { border-bottom: 0; }
+    .specs-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 10px; }
+    .spec-chip { background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
+    .spec-k { font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--ink-muted); font-weight: 600; margin-bottom: 3px; }
+    .spec-v { font-size: 14px; font-weight: 600; color: var(--ink); }
+    .range-scan-link { font-family: 'Space Grotesk', sans-serif; font-size: 16px; font-weight: 700; display: inline-block; }
     .hero-head { display: flex; align-items: center; gap: 18px; margin-bottom: 18px; }
     .hero-head h1 { margin-bottom: 4px; }
     .hero-head .subtitle { margin-bottom: 0; }
@@ -293,7 +299,100 @@ function pickBestImageFromListings(listings) {
   return null;
 }
 
-async function fetchProductGuideData(slug, targetCurrency) {
+const SPEC_CONFIDENCE_RANK = { confirmed: 3, likely: 2, possible: 1 };
+
+function collectProductSpecs(cachedRows, scanListingRows) {
+  const byKey = new Map();
+  const ingest = (list) => {
+    if (!Array.isArray(list)) return;
+    for (const item of list) {
+      if (!item || typeof item !== 'object') continue;
+      const label = String(item.label || '').trim().slice(0, 60);
+      const value = String(item.value || '').trim().slice(0, 120);
+      const conf = String(item.confidence || 'likely').toLowerCase();
+      if (!label || !value || conf === 'unknown') continue;
+      if (/^(unknown|n\/a|none|unspecified|-)$/i.test(value)) continue;
+      const rank = SPEC_CONFIDENCE_RANK[conf] || 1;
+      const key = label.toLowerCase();
+      const prev = byKey.get(key);
+      if (!prev || rank > prev.rank) {
+        byKey.set(key, { label, value, confidence: conf, rank });
+      }
+    }
+  };
+  for (const row of cachedRows) ingest(row?.payload_json?.verified_specifications);
+  for (const row of scanListingRows) ingest(row?.specifications);
+  return Array.from(byKey.values())
+    .sort((a, b) => b.rank - a.rank)
+    .slice(0, 8)
+    .map(({ label, value, confidence }) => ({ label, value, confidence }));
+}
+
+const RELATED_STOPWORDS = new Set(['the', 'and', 'for', 'with', 'new', 'used', 'pro', 'max', 'edition', 'series', 'inch']);
+
+function tokenizeTitle(name) {
+  return String(name || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter((t) => t.length >= 3 && !RELATED_STOPWORDS.has(t));
+}
+
+function rankRelatedGuides({ slug, productName, brand, category, dbCandidates = [] }) {
+  const targetBrand = String(brand || '').trim().toLowerCase();
+  const targetCat = category && category !== 'Default' ? category : null;
+  const targetTokens = new Set(tokenizeTitle(productName));
+
+  const seen = new Set([slug]);
+  const pool = [];
+
+  for (const item of SEO_STARTER_CATALOG) {
+    if (!item?.slug || seen.has(item.slug)) continue;
+    seen.add(item.slug);
+    pool.push({
+      slug: item.slug,
+      name: item.name,
+      brand: item.brand || null,
+      category: item.category || null,
+      isStarter: true,
+    });
+  }
+
+  for (const p of dbCandidates) {
+    if (!p?.canonical_slug || seen.has(p.canonical_slug)) continue;
+    if ((p.scan_count || 0) < 1) continue;
+    seen.add(p.canonical_slug);
+    pool.push({
+      slug: p.canonical_slug,
+      name: p.canonical_name,
+      brand: p.brand || null,
+      category: inferProductCategory(p.canonical_name, p.brand) || null,
+      isStarter: false,
+    });
+  }
+
+  return pool
+    .map((candidate) => {
+      let score = candidate.isStarter ? 5 : 0;
+      const candBrand = String(candidate.brand || '').trim().toLowerCase();
+      if (targetBrand && candBrand && targetBrand === candBrand) score += 100;
+      if (targetCat && candidate.category === targetCat) score += 55;
+      else if (targetCat && candidate.category) {
+        const candGroup = getCategoryGuide(candidate.category).group;
+        const targetGroup = getCategoryGuide(targetCat).group;
+        if (candGroup && candGroup === targetGroup && candGroup !== 'All Categories') score += 20;
+      }
+      for (const tok of tokenizeTitle(candidate.name)) {
+        if (targetTokens.has(tok)) score += 15;
+      }
+      return { slug: candidate.slug, name: candidate.name, score };
+    })
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 8)
+    .map(({ slug: s, name }) => ({ slug: s, name }));
+}
+
+export async function fetchProductGuideData(slug, targetCurrency) {
   const starter = SEO_STARTER_BY_SLUG.get(slug) || null;
   const supabase = getSupabaseClient();
 
@@ -301,6 +400,7 @@ async function fetchProductGuideData(slug, targetCurrency) {
   let cachedRows = [];
   let communityRows = [];
   let scanListingRows = [];
+  let relatedDbCandidates = [];
 
   if (supabase) {
     try {
@@ -327,7 +427,7 @@ async function fetchProductGuideData(slug, targetCurrency) {
 
       if (prod?.id) {
         dbProduct = prod;
-        const [{ data: cacheData }, { data: priceData }, { data: scanData }] = await Promise.all([
+        const [{ data: cacheData }, { data: priceData }, { data: scanData }, { data: peerData }] = await Promise.all([
           supabase
             .from('market_price_cache')
             .select('condition, currency, payload_json, fetched_at')
@@ -343,14 +443,20 @@ async function fetchProductGuideData(slug, targetCurrency) {
             .limit(10),
           supabase
             .from('scans')
-            .select('listings, created_at')
+            .select('listings, specifications, fair_price_low, fair_price_high, currency, best_price, created_at')
             .eq('product_id', prod.id)
             .order('created_at', { ascending: false })
             .limit(4),
+          supabase
+            .from('products')
+            .select('canonical_slug, canonical_name, brand, scan_count')
+            .order('scan_count', { ascending: false })
+            .limit(40),
         ]);
         cachedRows = Array.isArray(cacheData) ? cacheData : [];
         communityRows = Array.isArray(priceData) ? priceData : [];
         scanListingRows = Array.isArray(scanData) ? scanData : [];
+        relatedDbCandidates = Array.isArray(peerData) ? peerData : [];
       }
     } catch {
       // Fail open so SEO starter pages still render if optional DB columns/tables differ
@@ -363,7 +469,8 @@ async function fetchProductGuideData(slug, targetCurrency) {
 
   const productName = dbProduct?.canonical_name || starter?.name;
   const brand = dbProduct?.brand || starter?.brand || null;
-  const category = starter?.category || 'Products';
+  const category = starter?.category || inferProductCategory(productName, brand) || 'Default';
+  const checklistLabel = category === 'Default' ? (brand ? `${brand} buyer` : 'Buyer') : category;
 
   // Fetch USD FX rates once (1-hour cached)
   const usdRates = await getUsdRatesMap();
@@ -388,7 +495,7 @@ async function fetchProductGuideData(slug, targetCurrency) {
     if (SEO_CURRENCY_MAP.has(rowCurr)) {
       nativeCurrencies.add(rowCurr);
     }
-    if (Array.isArray(snap.raw_sources) && rawListings.length === 0) {
+    if (Array.isArray(snap.raw_sources) && snap.raw_sources.length > 0 && rawListings.length === 0) {
       rawListings = snap.raw_sources.slice(0, 6);
     }
     if (snap.raw_fair_low != null && snap.raw_fair_high != null) {
@@ -406,10 +513,29 @@ async function fetchProductGuideData(slug, targetCurrency) {
     }
   }
 
-  if (!productImage) {
-    for (const sRow of scanListingRows) {
+  for (const sRow of scanListingRows) {
+    if (!lastUpdatedIso || (sRow.created_at && sRow.created_at > lastUpdatedIso)) {
+      lastUpdatedIso = sRow.created_at;
+    }
+    if (!productImage) {
       productImage = pickBestImageFromListings(sRow?.listings);
-      if (productImage) break;
+    }
+    if (rawListings.length === 0 && Array.isArray(sRow?.listings) && sRow.listings.length > 0) {
+      rawListings = sRow.listings.slice(0, 6);
+    }
+    const sCurr = String(sRow?.currency || 'USD').toUpperCase();
+    if (SEO_CURRENCY_MAP.has(sCurr)) {
+      nativeCurrencies.add(sCurr);
+    }
+    if (!liveNewUsd && sRow?.fair_price_low != null && sRow?.fair_price_high != null) {
+      const rateToUsd = await getRateToTarget(sCurr, 'USD');
+      if (rateToUsd) {
+        const lowUsd = Number(sRow.fair_price_low) * rateToUsd;
+        const highUsd = Number(sRow.fair_price_high) * rateToUsd;
+        if (Number.isFinite(lowUsd) && Number.isFinite(highUsd) && lowUsd > 0) {
+          liveNewUsd = [Math.round(lowUsd), Math.round(highUsd)];
+        }
+      }
     }
   }
 
@@ -424,23 +550,44 @@ async function fetchProductGuideData(slug, targetCurrency) {
   for (const item of rawListings) {
     const rawNum = Number(item?.price);
     if (!Number.isFinite(rawNum) || rawNum <= 0) continue;
-    const srcCurr = String(item.source_currency || 'USD').toUpperCase();
+    const srcCurr = String(item.source_currency || item.currency || 'USD').toUpperCase();
+    if (SEO_CURRENCY_MAP.has(srcCurr)) {
+      nativeCurrencies.add(srcCurr);
+    }
     const rateToTarget = await getRateToTarget(srcCurr, targetCurrency);
     const rateToUsd = await getRateToTarget(srcCurr, 'USD');
     const convertedPrice = rateToTarget ? roundNiceAmount(rawNum * rateToTarget, targetCurrency) : rawNum;
     const usedCurr = rateToTarget ? targetCurrency : srcCurr;
     convertedListings.push({
-      name: item.name || 'Retail listing',
-      url: item.url || '',
+      name: item.name || item.store || item.seller || 'Retail listing',
+      url: item.url || item.link || '',
       formattedPrice: formatMoney(convertedPrice, usedCurr),
       usdValue: rateToUsd ? rawNum * rateToUsd : null,
       sourceCurrency: srcCurr,
     });
   }
 
+  convertedListings.sort((a, b) => (a.usdValue ?? Number.MAX_SAFE_INTEGER) - (b.usdValue ?? Number.MAX_SAFE_INTEGER));
+
+  let rangeSource = liveNewUsd ? 'market_scan' : starter?.newUsd ? 'starter' : null;
+  if (!liveNewUsd && !starter?.newUsd && !liveUsedUsd) {
+    const validUsd = convertedListings.map((l) => l.usdValue).filter((v) => Number.isFinite(v) && v > 0);
+    if (validUsd.length > 0) {
+      const minUsd = Math.min(...validUsd);
+      const maxUsd = Math.max(...validUsd);
+      if (validUsd.length >= 2 && Math.round(maxUsd) > Math.round(minUsd)) {
+        liveNewUsd = [Math.round(minUsd), Math.round(maxUsd)];
+      } else {
+        liveNewUsd = [Math.max(1, Math.round(minUsd * 0.92)), Math.max(2, Math.round(maxUsd * 1.08))];
+      }
+      rangeSource = 'derived_from_listings';
+    }
+  }
+
   const newUsd = liveNewUsd || starter?.newUsd || null;
   const usedUsd = liveUsedUsd || starter?.usedUsd || null;
   const refurbUsd = liveRefurbUsd || deriveRefurbRange(newUsd, usedUsd);
+  const refurbEstimated = !liveRefurbUsd && Boolean(refurbUsd);
 
   const targetRate = usdRates[targetCurrency] || 1;
   const convertPair = (pair) =>
@@ -454,6 +601,15 @@ async function fetchProductGuideData(slug, targetCurrency) {
   const newRange = convertPair(newUsd);
   const usedRange = convertPair(usedUsd);
   const refurbRange = convertPair(refurbUsd);
+
+  const specs = collectProductSpecs(cachedRows, scanListingRows);
+  const relatedGuides = rankRelatedGuides({
+    slug,
+    productName,
+    brand,
+    category,
+    dbCandidates: relatedDbCandidates,
+  });
 
   const hasLiveMarketScan = Boolean(liveNewUsd || liveUsedUsd || liveRefurbUsd || convertedListings.length > 0);
   const hasCommunityPrices = communityRows.length > 0;
@@ -470,6 +626,7 @@ async function fetchProductGuideData(slug, targetCurrency) {
     productName,
     brand,
     category,
+    checklistLabel,
     currency: targetCurrency,
     usdRates,
     newUsd,
@@ -478,8 +635,12 @@ async function fetchProductGuideData(slug, targetCurrency) {
     newRange,
     usedRange,
     refurbRange,
+    refurbEstimated,
+    rangeSource,
+    specs,
     listings: convertedListings,
     communityRows,
+    relatedGuides,
     nativeCurrencies: Array.from(nativeCurrencies),
     productImage,
     hasLiveData,
@@ -561,15 +722,17 @@ async function renderDirectoryPage(req, origin) {
   for (const p of extraProducts) {
     if (!p?.canonical_slug || seen.has(p.canonical_slug)) continue;
     seen.add(p.canonical_slug);
+    const inferredCat = inferProductCategory(p.canonical_name, p.brand);
+    const guideMeta = inferredCat ? getCategoryGuide(inferredCat) : null;
     cards.push({
       slug: p.canonical_slug,
       name: p.canonical_name,
-      category: p.brand || 'Community Scanned',
-      group: 'Community Scanned',
+      category: inferredCat || p.brand || 'Community Scanned',
+      group: guideMeta?.group || 'Community Scanned',
       image: imageBySlug.get(p.canonical_slug) || null,
       newUsd: null,
       priceHint: `${p.scan_count} live store scans`,
-      searchKey: `${p.canonical_name} ${p.brand || ''} community`.toLowerCase(),
+      searchKey: `${p.canonical_name} ${p.brand || ''} ${inferredCat || ''} community`.toLowerCase(),
     });
   }
 
@@ -753,12 +916,13 @@ async function renderDirectoryPage(req, origin) {
 </html>`;
 }
 
-function renderProductPage(guide, origin) {
+export function renderProductPage(guide, origin) {
   const {
     slug,
     productName,
     brand,
     category,
+    checklistLabel,
     currency,
     usdRates,
     newUsd,
@@ -767,9 +931,13 @@ function renderProductPage(guide, origin) {
     newRange,
     usedRange,
     refurbRange,
-    listings,
-    communityRows,
-    nativeCurrencies,
+    refurbEstimated = false,
+    rangeSource = 'starter',
+    specs = [],
+    listings = [],
+    communityRows = [],
+    relatedGuides = [],
+    nativeCurrencies = [],
     productImage,
     hasLiveData,
     hasLiveMarketScan,
@@ -779,6 +947,7 @@ function renderProductPage(guide, origin) {
   } = guide;
 
   const catGuide = getCategoryGuide(category);
+  const headingCat = checklistLabel || (category === 'Default' ? 'Buyer' : category);
 
   // Consolidate SEO authority on `/price/:slug`, unless this currency URL has real native DB records.
   const canonicalUrl =
@@ -801,9 +970,18 @@ function renderProductPage(guide, origin) {
           '@context': 'https://schema.org',
           '@type': 'Product',
           name: productName,
-          category,
+          category: category === 'Default' ? 'Electronics & Goods' : category,
           ...(productImage ? { image: productImage } : {}),
           ...(brand ? { brand: { '@type': 'Brand', name: brand } } : {}),
+          ...(specs.length > 0
+            ? {
+                additionalProperty: specs.map((s) => ({
+                  '@type': 'PropertyValue',
+                  name: s.label,
+                  value: s.value,
+                })),
+              }
+            : {}),
           offers: {
             '@type': 'AggregateOffer',
             priceCurrency: currency,
@@ -819,6 +997,12 @@ function renderProductPage(guide, origin) {
           description,
           url: canonicalUrl,
         };
+
+  const spreadSentence =
+    listings.length >= 2
+      ? ` Recent tracked listings for ${productName} range from ${listings[0].formattedPrice} (${listings[0].name}) up to ${listings[listings.length - 1].formattedPrice} (${listings[listings.length - 1].name}).`
+      : '';
+  const priceVarianceAnswer = `${catGuide.priceDrivers} Import duties, shipping costs, and local sales taxes can also create gaps between base USD pricing and local street retail.${spreadSentence}`;
 
   const faqLd = {
     '@context': 'https://schema.org',
@@ -837,7 +1021,7 @@ function renderProductPage(guide, origin) {
         name: `Why do ${productName} prices vary across sellers and countries?`,
         acceptedAnswer: {
           '@type': 'Answer',
-          text: `Pricing shifts based on ${catGuide.priceDrivers} Cross-border shipping, import duties, and local VAT can also move street retail prices above base USD rates.`,
+          text: priceVarianceAnswer,
         },
       },
       {
@@ -861,26 +1045,29 @@ function renderProductPage(guide, origin) {
     ],
   };
 
-  const related = SEO_STARTER_CATALOG.filter((item) => item.slug !== slug)
-    .sort((a, b) => (a.category === category ? -1 : 1) - (b.category === category ? -1 : 1))
-    .slice(0, 8);
+  const related =
+    relatedGuides.length > 0
+      ? relatedGuides
+      : rankRelatedGuides({ slug, productName, brand, category });
 
-  const scanLinkParams = new URLSearchParams({
-    q: productName,
-    currency,
-    condition: 'new',
-    mode: 'check',
-  });
-  const bestLinkParams = new URLSearchParams({
-    q: productName,
-    currency,
-    condition: 'new',
-    mode: 'best',
-  });
+  const makeScanHref = (condition, mode = 'check') =>
+    `/?${new URLSearchParams({ q: productName, currency, condition, mode }).toString()}`;
+
+  const newScanHref = makeScanHref('new', 'check');
+  const refurbScanHref = makeScanHref('refurbished', 'best');
+  const usedScanHref = makeScanHref('used', 'best');
+  const bestHref = makeScanHref('new', 'best');
 
   const updatedLabel = hasLiveData && lastUpdatedIso
     ? `Live market snapshot · Updated ${new Date(lastUpdatedIso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}`
     : 'Global reference benchmark · Open Zilar for today’s live retail & marketplace listings';
+
+  const newBadgeLabel =
+    rangeSource === 'derived_from_listings'
+      ? `From ${listings.length} live listing${listings.length === 1 ? '' : 's'}`
+      : hasLiveMarketScan
+        ? 'Recent market scans'
+        : 'Retail benchmark';
 
   const showFxWarning = currency !== 'USD' && !hasNativeCurrencyData;
 
@@ -924,7 +1111,7 @@ function renderProductPage(guide, origin) {
       <nav class="nav-links">
         <a href="/price" class="nav-link">All Guides</a>
         ${themeToggleButtonHtml()}
-        <a href="/?${escapeHtml(scanLinkParams.toString())}" class="cta-btn">Scan live stores</a>
+        <a href="${escapeHtml(newScanHref)}" class="cta-btn">Scan live stores</a>
       </nav>
     </header>
 
@@ -932,7 +1119,7 @@ function renderProductPage(guide, origin) {
     <div class="hero-head">
       ${
         productImage
-          ? `<div class="hero-photo-wrap"><img src="${escapeHtml(productImage)}" alt="${escapeHtml(productName)}" referrerpolicy="no-referrer" onerror="this.parentElement.remove()" /></div>`
+          ? `<div class="hero-photo-wrap"><img src="${escapeHtml(productImage)}" alt="${escapeHtml(productName)} product photo" referrerpolicy="no-referrer" onerror="this.parentElement.remove()" /></div>`
           : ''
       }
       <div>
@@ -955,18 +1142,30 @@ function renderProductPage(guide, origin) {
     <div class="grid-3">
       <div class="card">
         <div class="card-label">New (<span class="active-curr">${escapeHtml(currency)}</span>)</div>
-        <div id="rangeNew" class="range-val">${newRange ? `${escapeHtml(formatMoney(newRange[0], currency))} – ${escapeHtml(formatMoney(newRange[1], currency))}` : 'Scan live stores'}</div>
-        <span id="badgeNew" class="badge${hasLiveMarketScan ? ' badge--live' : ''}">${hasLiveMarketScan ? 'Recent market scans' : 'Retail benchmark'}</span>
+        <div id="rangeNew" class="range-val" data-scan-href="${escapeHtml(newScanHref)}">${
+          newRange
+            ? `${escapeHtml(formatMoney(newRange[0], currency))} – ${escapeHtml(formatMoney(newRange[1], currency))}`
+            : `<a class="range-scan-link" data-cond="new" href="${escapeHtml(newScanHref)}">Scan new prices →</a>`
+        }</div>
+        <span id="badgeNew" class="badge${hasLiveMarketScan ? ' badge--live' : ''}">${escapeHtml(newBadgeLabel)}</span>
       </div>
       <div class="card">
         <div class="card-label">Refurbished (<span class="active-curr">${escapeHtml(currency)}</span>)</div>
-        <div id="rangeRefurb" class="range-val">${refurbRange ? `${escapeHtml(formatMoney(refurbRange[0], currency))} – ${escapeHtml(formatMoney(refurbRange[1], currency))}` : 'Scan live stores'}</div>
-        <span class="badge">Certified / grade-A</span>
+        <div id="rangeRefurb" class="range-val" data-scan-href="${escapeHtml(refurbScanHref)}">${
+          refurbRange
+            ? `${escapeHtml(formatMoney(refurbRange[0], currency))} – ${escapeHtml(formatMoney(refurbRange[1], currency))}`
+            : `<a class="range-scan-link" data-cond="refurbished" href="${escapeHtml(refurbScanHref)}">Scan refurb prices →</a>`
+        }</div>
+        <span class="badge">${refurbEstimated ? 'Estimated from new' : 'Certified / grade-A'}</span>
       </div>
       <div class="card">
         <div class="card-label">Used (<span class="active-curr">${escapeHtml(currency)}</span>)</div>
-        <div id="rangeUsed" class="range-val">${usedRange ? `${escapeHtml(formatMoney(usedRange[0], currency))} – ${escapeHtml(formatMoney(usedRange[1], currency))}` : 'Scan live stores'}</div>
-        <span class="badge">Clean pre-owned</span>
+        <div id="rangeUsed" class="range-val" data-scan-href="${escapeHtml(usedScanHref)}">${
+          usedRange
+            ? `${escapeHtml(formatMoney(usedRange[0], currency))} – ${escapeHtml(formatMoney(usedRange[1], currency))}`
+            : `<a class="range-scan-link" data-cond="used" href="${escapeHtml(usedScanHref)}">Scan used prices →</a>`
+        }</div>
+        <span class="badge">${usedRange ? 'Clean pre-owned' : 'Live pre-owned check'}</span>
       </div>
     </div>
 
@@ -984,13 +1183,31 @@ function renderProductPage(guide, origin) {
       </div>
       <div id="quoteResult" class="calc-result"></div>
       <div class="calc-actions">
-        <a id="liveScanLink" href="/?${escapeHtml(scanLinkParams.toString())}" class="cta-btn">Check live stores on Zilar →</a>
-        <a id="bestPriceLink" href="/?${escapeHtml(bestLinkParams.toString())}" class="secondary-link">Find lowest live price instead →</a>
+        <a id="liveScanLink" href="${escapeHtml(newScanHref)}" class="cta-btn">Check live stores on Zilar →</a>
+        <a id="bestPriceLink" href="${escapeHtml(bestHref)}" class="secondary-link">Find lowest live price instead →</a>
       </div>
     </section>
 
+    ${
+      specs.length > 0
+        ? `<section class="card">
+            <h2>Key Specifications</h2>
+            <div class="specs-grid">
+              ${specs
+                .map(
+                  (s) => `<div class="spec-chip">
+                    <div class="spec-k">${escapeHtml(s.label)}</div>
+                    <div class="spec-v">${escapeHtml(s.value)}</div>
+                  </div>`
+                )
+                .join('')}
+            </div>
+          </section>`
+        : ''
+    }
+
     <section class="card">
-      <h2>Before you pay: ${escapeHtml(category)} inspection checklist</h2>
+      <h2>Before you pay: ${escapeHtml(headingCat)} inspection checklist</h2>
       <ul class="checklist">
         ${catGuide.checks.map((line) => `<li>${escapeHtml(line)}</li>`).join('')}
       </ul>
@@ -1033,7 +1250,7 @@ function renderProductPage(guide, origin) {
       <h2>Frequently Asked Questions</h2>
       <details open>
         <summary>Why do ${escapeHtml(productName)} prices differ across stores and regions?</summary>
-        <p>${escapeHtml(catGuide.priceDrivers)} Import duties, shipping costs, and local sales taxes can also create gaps between base USD pricing and local street retail.</p>
+        <p>${escapeHtml(priceVarianceAnswer)}</p>
       </details>
       <details>
         <summary>How does Zilar verify whether a seller is overcharging?</summary>
@@ -1150,7 +1367,14 @@ function renderProductPage(guide, origin) {
 
         ['new', 'refurbished', 'used'].forEach(function(condKey){
           var r = getRangeFor(condKey);
-          rangeEls[condKey].textContent = r ? (fmt(r[0], currency) + ' – ' + fmt(r[1], currency)) : 'Scan live stores';
+          var el = rangeEls[condKey];
+          if (!el) return;
+          if (r) {
+            el.textContent = fmt(r[0], currency) + ' – ' + fmt(r[1], currency);
+          } else {
+            var scanHref = el.getAttribute('data-scan-href');
+            if (!scanHref) el.textContent = 'Scan live stores';
+          }
         });
 
         var isNative = currency === 'USD' || nativeSet.indexOf(currency) !== -1;
