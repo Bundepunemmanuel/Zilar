@@ -35,7 +35,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/style.css?v=4" />
+  <link rel="stylesheet" href="/style.css?v=5" />
 
   <!-- Google Analytics 4 -->
   <script async src="https://www.googletagmanager.com/gtag/js?id=G-V8F22HR6DF"></script>
@@ -190,61 +190,24 @@
           <p class="field-hint">Works with Amazon, eBay, AliExpress, Jiji, Jumia, Shopify &amp; more. Leave price blank to auto-read it when available.</p>
         </div>
 
-        <div class="price-row">
-          <div class="field-group field-group--price" id="askingPriceGroup">
-            <label for="askingPrice">Asking price</label>
-            <div class="price-input-wrap">
-              <span class="price-input-symbol" id="askingPriceSymbol" aria-hidden="true">$</span>
-              <input type="number" id="askingPrice" inputmode="decimal" placeholder="e.g. 49.99" min="0" step="0.01" />
-            </div>
+        <div class="field-group field-group--price" id="askingPriceGroup">
+          <label for="askingPrice">Asking price</label>
+          <div class="price-input-wrap">
+            <span class="price-input-symbol" id="askingPriceSymbol" aria-hidden="true">$</span>
+            <input type="number" id="askingPrice" inputmode="decimal" placeholder="e.g. 49.99" min="0" step="0.01" />
           </div>
-          <div class="field-group field-group--currency">
-            <label for="currencySelect">Currency</label>
-            <select id="currencySelect">
-              <optgroup label="Common">
-                <option value="USD">USD</option>
-                <option value="NGN">NGN</option>
-                <option value="GBP">GBP</option>
-                <option value="EUR">EUR</option>
-                <option value="CAD">CAD</option>
-                <option value="GHS">GHS</option>
-                <option value="KES">KES</option>
-                <option value="ZAR">ZAR</option>
-                <option value="INR">INR</option>
-              </optgroup>
-              <optgroup label="Africa">
-                <option value="XOF">XOF</option>
-                <option value="XAF">XAF</option>
-                <option value="EGP">EGP</option>
-                <option value="MAD">MAD</option>
-                <option value="TZS">TZS</option>
-                <option value="UGX">UGX</option>
-                <option value="RWF">RWF</option>
-                <option value="ETB">ETB</option>
-              </optgroup>
-              <optgroup label="Global">
-                <option value="AUD">AUD</option>
-                <option value="JPY">JPY</option>
-                <option value="CNY">CNY</option>
-                <option value="AED">AED</option>
-                <option value="SAR">SAR</option>
-                <option value="CHF">CHF</option>
-                <option value="SGD">SGD</option>
-                <option value="HKD">HKD</option>
-                <option value="BRL">BRL</option>
-                <option value="MXN">MXN</option>
-                <option value="TRY">TRY</option>
-                <option value="PKR">PKR</option>
-                <option value="BDT">BDT</option>
-                <option value="PHP">PHP</option>
-                <option value="IDR">IDR</option>
-                <option value="THB">THB</option>
-                <option value="KRW">KRW</option>
-                <option value="NZD">NZD</option>
-                <option value="PLN">PLN</option>
-                <option value="SEK">SEK</option>
-              </optgroup>
-            </select>
+        </div>
+
+        <div class="field-group currency-group">
+          <div class="currency-header">
+            <span class="condition-label" id="currencyLabel">Currency</span>
+            <button type="button" class="text-link text-link--small currency-more-btn" id="currencyMoreBtn" aria-expanded="false" aria-controls="currencyDrawer">More currencies</button>
+          </div>
+          <input type="hidden" id="currencySelect" value="USD" />
+          <div class="currency-inline-bar" id="currencyQuickList" role="radiogroup" aria-labelledby="currencyLabel"></div>
+          <div class="currency-drawer" id="currencyDrawer" hidden>
+            <input type="search" id="currencySearchInput" class="currency-search-input" placeholder="Search currency (e.g. AED, JPY, BRL)…" aria-label="Search currency" />
+            <div class="currency-all-grid" id="currencyAllList"></div>
           </div>
         </div>
 
@@ -772,6 +735,6 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="/script.js?v=4"></script>
+  <script src="/script.js?v=5"></script>
 </body>
 </html>

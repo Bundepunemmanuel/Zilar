@@ -50,6 +50,11 @@ const els = {
   askingPrice: document.getElementById('askingPrice'),
   askingPriceSymbol: document.getElementById('askingPriceSymbol'),
   currencySelect: document.getElementById('currencySelect'),
+  currencyQuickList: document.getElementById('currencyQuickList'),
+  currencyMoreBtn: document.getElementById('currencyMoreBtn'),
+  currencyDrawer: document.getElementById('currencyDrawer'),
+  currencySearchInput: document.getElementById('currencySearchInput'),
+  currencyAllList: document.getElementById('currencyAllList'),
   intentSelector: document.getElementById('intentSelector'),
   intentCheckBtn: document.getElementById('intentCheckBtn'),
   intentBestBtn: document.getElementById('intentBestBtn'),
@@ -644,19 +649,138 @@ function lookupCurrency(country, countryCode) {
 
 let hasManualLocationOverride = false;
 
+const ALL_CURRENCIES = [
+  { code: 'USD', label: 'US Dollar United States' },
+  { code: 'NGN', label: 'Nigerian Naira Nigeria' },
+  { code: 'GBP', label: 'British Pound UK' },
+  { code: 'EUR', label: 'Euro Europe' },
+  { code: 'CAD', label: 'Canadian Dollar Canada' },
+  { code: 'GHS', label: 'Ghanaian Cedi Ghana' },
+  { code: 'KES', label: 'Kenyan Shilling Kenya' },
+  { code: 'ZAR', label: 'South African Rand South Africa' },
+  { code: 'INR', label: 'Indian Rupee India' },
+  { code: 'XOF', label: 'West African CFA Senegal Ivory Coast Benin' },
+  { code: 'XAF', label: 'Central African CFA Cameroon' },
+  { code: 'EGP', label: 'Egyptian Pound Egypt' },
+  { code: 'MAD', label: 'Moroccan Dirham Morocco' },
+  { code: 'TZS', label: 'Tanzanian Shilling Tanzania' },
+  { code: 'UGX', label: 'Ugandan Shilling Uganda' },
+  { code: 'RWF', label: 'Rwandan Franc Rwanda' },
+  { code: 'ETB', label: 'Ethiopian Birr Ethiopia' },
+  { code: 'AUD', label: 'Australian Dollar Australia' },
+  { code: 'JPY', label: 'Japanese Yen Japan' },
+  { code: 'CNY', label: 'Chinese Yuan China' },
+  { code: 'AED', label: 'UAE Dirham Dubai Emirates' },
+  { code: 'SAR', label: 'Saudi Riyal Saudi Arabia' },
+  { code: 'CHF', label: 'Swiss Franc Switzerland' },
+  { code: 'SGD', label: 'Singapore Dollar Singapore' },
+  { code: 'HKD', label: 'Hong Kong Dollar Hong Kong' },
+  { code: 'BRL', label: 'Brazilian Real Brazil' },
+  { code: 'MXN', label: 'Mexican Peso Mexico' },
+  { code: 'TRY', label: 'Turkish Lira Turkey' },
+  { code: 'PKR', label: 'Pakistani Rupee Pakistan' },
+  { code: 'BDT', label: 'Bangladeshi Taka Bangladesh' },
+  { code: 'PHP', label: 'Philippine Peso Philippines' },
+  { code: 'IDR', label: 'Indonesian Rupiah Indonesia' },
+  { code: 'THB', label: 'Thai Baht Thailand' },
+  { code: 'KRW', label: 'South Korean Won Korea' },
+  { code: 'NZD', label: 'New Zealand Dollar New Zealand' },
+  { code: 'PLN', label: 'Polish Zloty Poland' },
+  { code: 'SEK', label: 'Swedish Krona Sweden' },
+];
+
+const QUICK_CURRENCIES = ['USD', 'NGN', 'GBP', 'EUR', 'CAD', 'GHS', 'KES', 'ZAR'];
+
+function renderInlineCurrencyControls() {
+  const activeCode = (els.currencySelect?.value || 'USD').toUpperCase();
+
+  if (els.currencyQuickList) {
+    const quick = [...QUICK_CURRENCIES];
+    if (!quick.includes(activeCode)) {
+      quick[quick.length - 1] = activeCode;
+    }
+    els.currencyQuickList.innerHTML = '';
+    quick.forEach((code) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      const isActive = code === activeCode;
+      btn.className = `currency-btn${isActive ? ' currency-btn--active' : ''}`;
+      btn.setAttribute('role', 'radio');
+      btn.setAttribute('aria-checked', String(isActive));
+      btn.dataset.currency = code;
+      btn.textContent = code;
+      btn.addEventListener('click', () => {
+        ensureCurrencyOption(code);
+        if (els.currencyDrawer && !els.currencyDrawer.hidden) {
+          setCurrencyDrawerOpen(false);
+        }
+      });
+      els.currencyQuickList.appendChild(btn);
+    });
+  }
+
+  if (els.currencyAllList) {
+    const query = (els.currencySearchInput?.value || '').trim().toUpperCase();
+    const matches = ALL_CURRENCIES.filter((c) => {
+      if (!query) return true;
+      return c.code.includes(query) || c.label.toUpperCase().includes(query);
+    });
+
+    els.currencyAllList.innerHTML = '';
+    matches.forEach((c) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      const isActive = c.code === activeCode;
+      btn.className = `currency-grid-btn${isActive ? ' currency-grid-btn--active' : ''}`;
+      btn.dataset.currency = c.code;
+      btn.textContent = c.code;
+      btn.title = c.label;
+      btn.addEventListener('click', () => {
+        ensureCurrencyOption(c.code);
+        setCurrencyDrawerOpen(false);
+      });
+      els.currencyAllList.appendChild(btn);
+    });
+
+    if (matches.length === 0 && /^[A-Z]{3}$/.test(query)) {
+      const customBtn = document.createElement('button');
+      customBtn.type = 'button';
+      customBtn.className = 'currency-grid-btn currency-grid-btn--custom';
+      customBtn.textContent = `Use ${query}`;
+      customBtn.addEventListener('click', () => {
+        ensureCurrencyOption(query);
+        setCurrencyDrawerOpen(false);
+      });
+      els.currencyAllList.appendChild(customBtn);
+    }
+  }
+}
+
+function setCurrencyDrawerOpen(open) {
+  if (!els.currencyDrawer || !els.currencyMoreBtn) return;
+  els.currencyDrawer.hidden = !open;
+  els.currencyMoreBtn.setAttribute('aria-expanded', String(open));
+  els.currencyMoreBtn.textContent = open ? 'Hide list' : 'More currencies';
+  if (open) {
+    if (els.currencySearchInput) {
+      els.currencySearchInput.value = '';
+      renderInlineCurrencyControls();
+      els.currencySearchInput.focus();
+    } else {
+      renderInlineCurrencyControls();
+    }
+  }
+}
+
 function ensureCurrencyOption(code) {
   if (!code || typeof code !== 'string') return false;
   const normalized = code.trim().toUpperCase();
   if (!/^[A-Z]{3}$/.test(normalized)) return false;
-  const exists = Array.from(els.currencySelect.options).some((opt) => opt.value === normalized);
-  if (!exists) {
-    const opt = document.createElement('option');
-    opt.value = normalized;
-    opt.textContent = normalized;
-    els.currencySelect.appendChild(opt);
+  if (els.currencySelect) {
+    els.currencySelect.value = normalized;
   }
-  els.currencySelect.value = normalized;
   syncAskingPriceInput(normalized);
+  renderInlineCurrencyControls();
   return true;
 }
 
@@ -1641,9 +1765,32 @@ function syncAskingPriceInput(currencyCode) {
 }
 
 if (els.currencySelect) {
-  els.currencySelect.addEventListener('change', () => syncAskingPriceInput(els.currencySelect.value));
+  els.currencySelect.addEventListener('change', () => {
+    syncAskingPriceInput(els.currencySelect.value);
+    renderInlineCurrencyControls();
+  });
+}
+if (els.currencyMoreBtn) {
+  els.currencyMoreBtn.addEventListener('click', () => {
+    const isHidden = Boolean(els.currencyDrawer?.hidden);
+    setCurrencyDrawerOpen(isHidden);
+  });
+}
+if (els.currencySearchInput) {
+  els.currencySearchInput.addEventListener('input', () => renderInlineCurrencyControls());
+  els.currencySearchInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      const q = els.currencySearchInput.value.trim().toUpperCase();
+      if (/^[A-Z]{3}$/.test(q)) {
+        ensureCurrencyOption(q);
+        setCurrencyDrawerOpen(false);
+      }
+    }
+  });
 }
 syncAskingPriceInput(els.currencySelect?.value);
+renderInlineCurrencyControls();
 
 function formatMoney(amount, currency) {
   const num = Number(amount);
