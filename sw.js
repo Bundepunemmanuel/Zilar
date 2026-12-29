@@ -1,9 +1,9 @@
-const SHELL_CACHE = 'zilar-shell-v3';
+const SHELL_CACHE = 'zilar-shell-v4';
 const SHELL_ASSETS = [
   '/',
   '/index.html',
-  '/style.css?v=3',
-  '/script.js?v=3',
+  '/style.css?v=4',
+  '/script.js?v=4',
   '/manifest.webmanifest',
   '/logo.png',
   '/favicon.png',

@@ -63,6 +63,7 @@ const els = {
   scanView: document.getElementById('scanView'),
   scanHeadline: document.getElementById('scanHeadline'),
   scanHeroMeta: document.getElementById('scanHeroMeta'),
+  referralClaimBanner: document.getElementById('referralClaimBanner'),
   scanRetryMessage: document.getElementById('scanRetryMessage'),
   scanErrorMessage: document.getElementById('scanErrorMessage'),
   logPriceError: document.getElementById('logPriceError'),
@@ -85,6 +86,12 @@ const els = {
   resultView: document.getElementById('resultView'),
   lockedView: document.getElementById('lockedView'),
   lockedSubhead: document.getElementById('lockedSubhead'),
+  lockedReferralCard: document.getElementById('lockedReferralCard'),
+  lockedReferralUrlInput: document.getElementById('lockedReferralUrlInput'),
+  lockedCopyReferralBtn: document.getElementById('lockedCopyReferralBtn'),
+  lockedShareReferralBtn: document.getElementById('lockedShareReferralBtn'),
+  lockedRefreshQuotaBtn: document.getElementById('lockedRefreshQuotaBtn'),
+  lockedReferralFeedback: document.getElementById('lockedReferralFeedback'),
 
   resultPhoto: document.getElementById('resultPhoto'),
   resultProduct: document.getElementById('resultProduct'),
@@ -211,6 +218,11 @@ const els = {
   settingsInstallRow: document.getElementById('settingsInstallRow'),
   settingsInstallValue: document.getElementById('settingsInstallValue'),
   settingsInstallBtn: document.getElementById('settingsInstallBtn'),
+  settingsReferralUrlInput: document.getElementById('settingsReferralUrlInput'),
+  settingsCopyReferralBtn: document.getElementById('settingsCopyReferralBtn'),
+  settingsShareReferralBtn: document.getElementById('settingsShareReferralBtn'),
+  settingsReferralStats: document.getElementById('settingsReferralStats'),
+  settingsReferralFeedback: document.getElementById('settingsReferralFeedback'),
   settingsDeleteAccountBtn: document.getElementById('settingsDeleteAccountBtn'),
 
   signOutBtn: document.getElementById('signOutBtn'),
@@ -248,6 +260,15 @@ const els = {
   confirmModalError: document.getElementById('confirmModalError'),
   confirmCancelBtn: document.getElementById('confirmCancelBtn'),
   confirmProceedBtn: document.getElementById('confirmProceedBtn'),
+
+  shareCardModalBackdrop: document.getElementById('shareCardModalBackdrop'),
+  shareCardCloseBtn: document.getElementById('shareCardCloseBtn'),
+  shareCardPreviewImg: document.getElementById('shareCardPreviewImg'),
+  shareCardGenerating: document.getElementById('shareCardGenerating'),
+  shareCardNativeBtn: document.getElementById('shareCardNativeBtn'),
+  shareCardDownloadBtn: document.getElementById('shareCardDownloadBtn'),
+  shareCardCopyBtn: document.getElementById('shareCardCopyBtn'),
+  shareCardModalFeedback: document.getElementById('shareCardModalFeedback'),
 
   iosInstallModalBackdrop: document.getElementById('iosInstallModalBackdrop'),
   iosInstallCloseBtn: document.getElementById('iosInstallCloseBtn'),
@@ -379,6 +400,87 @@ function formatResetTime(resetsAtIso) {
   }
 }
 
+function getReferralInviteUrl() {
+  const code = state.scanStatus?.referral?.code;
+  const origin = window.location?.origin || 'https://zilar.vercel.app';
+  return code ? `${origin}/?ref=${encodeURIComponent(code)}` : `${origin}/`;
+}
+
+function renderReferralUi() {
+  const inviteUrl = getReferralInviteUrl();
+  if (els.lockedReferralUrlInput) els.lockedReferralUrlInput.value = inviteUrl;
+  if (els.settingsReferralUrlInput) els.settingsReferralUrlInput.value = inviteUrl;
+  if (els.settingsReferralStats) {
+    const bonusToday = Number(state.scanStatus?.bonusToday) || 0;
+    const refsToday = Number(state.scanStatus?.referral?.referralsToday) || 0;
+    if (refsToday > 0 || bonusToday > 0) {
+      els.settingsReferralStats.textContent = `Today: ${refsToday} friend${refsToday === 1 ? '' : 's'} checked · +${bonusToday} bonus checks unlocked`;
+    } else {
+      els.settingsReferralStats.textContent = 'No invite bonuses claimed today yet.';
+    }
+  }
+}
+
+function showReferralBanner(message, isWarning = false) {
+  if (!els.referralClaimBanner || !message) return;
+  els.referralClaimBanner.textContent = message;
+  els.referralClaimBanner.classList.toggle('referral-banner--error', Boolean(isWarning));
+  els.referralClaimBanner.hidden = false;
+}
+
+async function claimIncomingReferralOnLoad() {
+  const params = new URLSearchParams(window.location.search);
+  const urlRef = (params.get('ref') || '').trim().toUpperCase();
+  if (urlRef) {
+    params.delete('ref');
+    const remaining = params.toString();
+    const cleanUrl = `${window.location.pathname}${remaining ? `?${remaining}` : ''}${window.location.hash || ''}`;
+    window.history.replaceState(window.history.state, '', cleanUrl);
+    if (/^ZL[A-Z0-9]{6}$/.test(urlRef)) {
+      try {
+        localStorage.setItem('zilar_pending_ref', urlRef);
+      } catch {}
+    }
+  }
+
+  let pendingRef = urlRef;
+  if (!pendingRef) {
+    try {
+      pendingRef = (localStorage.getItem('zilar_pending_ref') || '').trim().toUpperCase();
+    } catch {}
+  }
+  if (!/^ZL[A-Z0-9]{6}$/.test(pendingRef)) return;
+
+  try {
+    const res = await fetch('/api/scan', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(await getAuthHeader()) },
+      body: JSON.stringify({ action: 'claim_referral', referralCode: pendingRef }),
+    });
+    const data = await res.json().catch(() => null);
+    if (data?.status) {
+      state.scanStatus = data.status;
+      renderScansLeftNote();
+    }
+    if (res.ok && data?.claimed) {
+      try {
+        localStorage.removeItem('zilar_pending_ref');
+      } catch {}
+      showReferralBanner(data.message || 'Invite unlocked! +2 bonus checks added for today.');
+      track('referral_claimed');
+    } else if (data?.reason === 'already_claimed' || data?.reason === 'self_referral' || data?.reason === 'not_found') {
+      try {
+        localStorage.removeItem('zilar_pending_ref');
+      } catch {}
+      if (urlRef && data?.message) {
+        showReferralBanner(data.message, true);
+      }
+    }
+  } catch {
+    // Keep pendingRef in localStorage to retry silently later if offline
+  }
+}
+
 async function refreshScanStatus() {
   try {
     // Without this header, scan.js has no way to know this is a signed-in
@@ -390,12 +492,13 @@ async function refreshScanStatus() {
   } catch (e) {
     // Fail open on the client too — don't block the UI if the status check
     // itself fails; the server still enforces the real limit on submit.
-    state.scanStatus = { used: 0, limit: 3, resetsAt: null };
+    state.scanStatus = { used: 0, limit: 3, bonusToday: 0, resetsAt: null };
   }
   renderScansLeftNote();
 }
 
 function renderScansLeftNote() {
+  renderReferralUi();
   if (!state.scanStatus) {
     els.scansLeftNote.textContent = '';
     return;
@@ -405,10 +508,13 @@ function renderScansLeftNote() {
     return;
   }
   const left = Math.max(state.scanStatus.limit - state.scanStatus.used, 0);
-  els.scansLeftNote.textContent =
-    left > 0
-      ? `${left} of ${state.scanStatus.limit} free checks left today`
-      : "You've used today's free checks";
+  const bonus = Number(state.scanStatus.bonusToday) || 0;
+  if (left > 0) {
+    const bonusSuffix = bonus > 0 ? ` (includes +${bonus} invite bonus)` : '';
+    els.scansLeftNote.textContent = `${left} of ${state.scanStatus.limit} checks left today${bonusSuffix}`;
+  } else {
+    els.scansLeftNote.textContent = "You've used today's free checks";
+  }
 }
 
 function hasScansLeft() {
@@ -421,6 +527,8 @@ function showLockedView() {
   if (state.scanStatus?.resetsAt) {
     els.lockedSubhead.textContent = `Your free checks reset ${formatResetTime(state.scanStatus.resetsAt)}.`;
   }
+  renderReferralUi();
+  if (els.lockedReferralFeedback) els.lockedReferralFeedback.hidden = true;
   track('free_limit_reached');
   showView(els.lockedView);
 }
@@ -1992,10 +2100,11 @@ els.savePriceBtn.addEventListener('click', async () => {
   }
 });
 
-// ---------- Share verdict (native share sheet on mobile, clipboard fallback) ----------
+// ---------- Share verdict (visual PNG card + referral link + native share) ----------
 
-function buildShareTextFromResult(result) {
-  if (!result) return '';
+function getSharePayloadForResult(result) {
+  if (!result) return null;
+  const inviteUrl = getReferralInviteUrl();
   const name = [result.brand, result.product_name].filter(Boolean).join(' ') || 'this item';
   const cond = result.condition && result.condition !== 'new' ? ` (${formatConditionLabel(result.condition)})` : '';
   const currency = result.currency || 'USD';
@@ -2024,13 +2133,17 @@ function buildShareTextFromResult(result) {
       lines.push(`Asking: ${askingText} (${verdict})`);
     }
   }
-  lines.push('Check prices before you buy: https://zilar.vercel.app/');
-  return lines.join('\n');
+  lines.push(`Check prices free before you buy: ${inviteUrl}`);
+  return {
+    text: lines.join('\n'),
+    inviteUrl,
+    filename: `zilar-${String(result.product_name || 'price-check').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'verdict'}.png`,
+  };
 }
 
-function buildShareTextFromSavedScan(scan) {
-  if (!scan) return '';
-  return buildShareTextFromResult({
+function normalizeSavedScanForShare(scan) {
+  if (!scan) return null;
+  return {
     brand: scan.brand,
     product_name: scan.product_name,
     condition: scan.condition || 'new',
@@ -2040,8 +2153,10 @@ function buildShareTextFromSavedScan(scan) {
     fair_price_low: scan.fair_price_low,
     fair_price_high: scan.fair_price_high,
     verdict: scan.verdict,
+    verdict_label: DASHBOARD_VERDICT_LABELS[scan.verdict] || 'Checked',
     sources: Array.isArray(scan.listings) ? scan.listings : [],
-  });
+    cheaper_sources: Array.isArray(scan.listings) ? scan.listings : [],
+  };
 }
 
 async function copyTextSafe(text) {
@@ -2077,36 +2192,516 @@ function showShareFeedback(el, message) {
   if (shareFeedbackTimer) clearTimeout(shareFeedbackTimer);
   shareFeedbackTimer = setTimeout(() => {
     el.hidden = true;
-  }, 2600);
+  }, 2800);
 }
 
-async function triggerShare(text, feedbackEl) {
-  if (!text) return;
+function drawRoundedRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w - r, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + h - r);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  ctx.lineTo(x + r, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+  ctx.lineTo(x, y + r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+}
+
+function wrapCanvasLines(ctx, text, maxWidth, maxLines = 2) {
+  const words = String(text || '').trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return ['Price check'];
+  const lines = [];
+  let current = '';
+  for (const word of words) {
+    const candidate = current ? `${current} ${word}` : word;
+    if (ctx.measureText(candidate).width <= maxWidth) {
+      current = candidate;
+    } else {
+      if (current) lines.push(current);
+      current = word;
+      if (lines.length === maxLines - 1) break;
+    }
+  }
+  const usedWordsCount = lines.join(' ').split(/\s+/).filter(Boolean).length;
+  const remaining = words.slice(usedWordsCount).join(' ');
+  if (lines.length < maxLines && remaining) {
+    let lastLine = remaining;
+    while (ctx.measureText(lastLine).width > maxWidth && lastLine.length > 4) {
+      lastLine = `${lastLine.slice(0, -4)}…`;
+    }
+    lines.push(lastLine);
+  }
+  return lines.slice(0, maxLines);
+}
+
+function loadSameOriginLogo() {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = '/logo.png';
+  });
+}
+
+async function renderVerdictCardBlob(result) {
+  const W = 1080;
+  const H = 1260;
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  // Background gradient
+  const bgGrad = ctx.createLinearGradient(0, 0, W, H);
+  bgGrad.addColorStop(0, '#0D0B14');
+  bgGrad.addColorStop(1, '#171224');
+  ctx.fillStyle = bgGrad;
+  ctx.fillRect(0, 0, W, H);
+
+  // Subtle top glow
+  const glow = ctx.createRadialGradient(W * 0.85, 80, 20, W * 0.85, 80, 520);
+  glow.addColorStop(0, 'rgba(157, 127, 232, 0.24)');
+  glow.addColorStop(1, 'rgba(157, 127, 232, 0)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, W, H);
+
+  // Outer card frame
+  drawRoundedRect(ctx, 48, 48, W - 96, H - 96, 36);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.03)';
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.1)';
+  ctx.stroke();
+
+  // Header: Zilar logo + wordmark + condition pill
+  const logoImg = await loadSameOriginLogo();
+  if (logoImg) {
+    ctx.save();
+    drawRoundedRect(ctx, 88, 92, 56, 56, 14);
+    ctx.clip();
+    ctx.drawImage(logoImg, 88, 92, 56, 56);
+    ctx.restore();
+  }
+  ctx.fillStyle = '#F5F3F7';
+  ctx.font = '700 34px "Space Grotesk", sans-serif';
+  ctx.fillText('Zilar', logoImg ? 162 : 88, 130);
+
+  const condLabel = formatConditionLabel(result.condition || 'new').toUpperCase();
+  ctx.font = '600 22px "IBM Plex Sans", sans-serif';
+  const condW = ctx.measureText(condLabel).width + 44;
+  drawRoundedRect(ctx, W - 88 - condW, 96, condW, 48, 24);
+  ctx.fillStyle = 'rgba(157, 127, 232, 0.18)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(157, 127, 232, 0.4)';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.fillStyle = '#D9CCF8';
+  ctx.fillText(condLabel, W - 88 - condW + 22, 127);
+
+  // Product title
+  const fullName = [result.brand, result.product_name].filter(Boolean).join(' · ') || 'Product price check';
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = '700 48px "Space Grotesk", sans-serif';
+  const titleLines = wrapCanvasLines(ctx, fullName, W - 176, 2);
+  let yCursor = 230;
+  for (const line of titleLines) {
+    ctx.fillText(line, 88, yCursor);
+    yCursor += 60;
+  }
+
+  const currency = result.currency || 'USD';
+  const isBestMode = result.mode === 'best';
+  const verdict = result.verdict || 'insufficient_data';
+  const palette = {
+    good_deal: { bg: 'rgba(34, 197, 94, 0.16)', border: 'rgba(34, 197, 94, 0.48)', fg: '#6EE7B7', pos: 0.12 },
+    fair_price: { bg: 'rgba(34, 197, 94, 0.16)', border: 'rgba(34, 197, 94, 0.48)', fg: '#6EE7B7', pos: 0.30 },
+    slightly_high: { bg: 'rgba(234, 179, 8, 0.16)', border: 'rgba(234, 179, 8, 0.48)', fg: '#FDE047', pos: 0.62 },
+    likely_overpriced: { bg: 'rgba(239, 68, 68, 0.18)', border: 'rgba(239, 68, 68, 0.52)', fg: '#FCA5A5', pos: 0.88 },
+    insufficient_data: { bg: 'rgba(168, 159, 179, 0.14)', border: 'rgba(168, 159, 179, 0.35)', fg: '#D4CEDC', pos: 0.50 },
+    best: { bg: 'rgba(34, 197, 94, 0.16)', border: 'rgba(34, 197, 94, 0.48)', fg: '#6EE7B7', pos: 0.22 },
+  };
+  const pal = isBestMode ? palette.best : (palette[verdict] || palette.insufficient_data);
+
+  // Verdict Banner
+  const bannerY = Math.max(350, yCursor + 22);
+  let headlineVerdict = isBestMode
+    ? 'Best live price found'
+    : (result.verdict_label || DASHBOARD_VERDICT_LABELS[verdict] || 'Price checked');
+  if (!isBestMode && typeof result.percent_diff === 'number' && Math.abs(result.percent_diff) >= 1) {
+    const dir = result.percent_diff > 0 ? 'above' : 'below';
+    headlineVerdict = `${headlineVerdict} · ${Math.abs(Math.round(result.percent_diff))}% ${dir} fair range`;
+  }
+
+  drawRoundedRect(ctx, 88, bannerY, W - 176, 86, 20);
+  ctx.fillStyle = pal.bg;
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = pal.border;
+  ctx.stroke();
+  ctx.fillStyle = pal.fg;
+  ctx.font = '700 32px "Space Grotesk", sans-serif';
+  ctx.fillText(headlineVerdict, 120, bannerY + 54);
+
+  // Price Comparison Box
+  const boxY = bannerY + 118;
+  const boxH = 220;
+  drawRoundedRect(ctx, 88, boxY, W - 176, boxH, 24);
+  ctx.fillStyle = '#181422';
+  ctx.fill();
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.1)';
+  ctx.stroke();
+
+  if (isBestMode) {
+    const sources = Array.isArray(result.sources) ? result.sources : [];
+    const best = sources[0];
+    ctx.fillStyle = '#A89FB3';
+    ctx.font = '500 24px "IBM Plex Sans", sans-serif';
+    ctx.fillText('LOWEST LIVE LISTING FOUND', 128, boxY + 58);
+    ctx.fillStyle = '#6EE7B7';
+    ctx.font = '700 66px "Space Grotesk", sans-serif';
+    ctx.fillText(best ? formatMoney(best.price, best.display_currency || currency) : 'No price found', 128, boxY + 142);
+    if (best?.name) {
+      ctx.fillStyle = '#E6E1EE';
+      ctx.font = '500 26px "IBM Plex Sans", sans-serif';
+      ctx.fillText(`Verified at ${best.name}`, 128, boxY + 188);
+    }
+  } else {
+    const midX = W / 2;
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.1)';
+    ctx.beginPath();
+    ctx.moveTo(midX, boxY + 34);
+    ctx.lineTo(midX, boxY + boxH - 34);
+    ctx.stroke();
+
+    ctx.fillStyle = '#A89FB3';
+    ctx.font = '500 22px "IBM Plex Sans", sans-serif';
+    ctx.fillText('ASKING PRICE', 128, boxY + 58);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = '700 54px "Space Grotesk", sans-serif';
+    const askingStr = result.askingPrice != null ? formatMoney(result.askingPrice, currency) : '—';
+    ctx.fillText(askingStr, 128, boxY + 142);
+
+    ctx.fillStyle = '#A89FB3';
+    ctx.font = '500 22px "IBM Plex Sans", sans-serif';
+    ctx.fillText('FAIR MARKET RANGE', midX + 38, boxY + 58);
+    ctx.fillStyle = '#6EE7B7';
+    ctx.font = '700 42px "Space Grotesk", sans-serif';
+    const fairStr =
+      result.fair_price_low != null && result.fair_price_high != null
+        ? `${formatMoney(result.fair_price_low, currency)} – ${formatMoney(result.fair_price_high, currency)}`
+        : 'Insufficient data';
+    const fairLines = wrapCanvasLines(ctx, fairStr, (W - 176) / 2 - 64, 2);
+    let fy = boxY + 132;
+    for (const fl of fairLines) {
+      ctx.fillText(fl, midX + 38, fy);
+      fy += 50;
+    }
+  }
+
+  // Green / Yellow / Red meter bar
+  const meterY = boxY + boxH + 54;
+  const meterX = 88;
+  const meterW = W - 176;
+  const meterH = 22;
+
+  ctx.save();
+  drawRoundedRect(ctx, meterX, meterY, meterW, meterH, 11);
+  ctx.clip();
+  ctx.fillStyle = '#22C55E';
+  ctx.fillRect(meterX, meterY, meterW * 0.45, meterH);
+  ctx.fillStyle = '#EAB308';
+  ctx.fillRect(meterX + meterW * 0.45, meterY, meterW * 0.30, meterH);
+  ctx.fillStyle = '#EF4444';
+  ctx.fillRect(meterX + meterW * 0.75, meterY, meterW * 0.25, meterH);
+  ctx.restore();
+
+  if (!isBestMode && verdict !== 'insufficient_data') {
+    const dotX = meterX + meterW * pal.pos;
+    const dotY = meterY + meterH / 2;
+    ctx.beginPath();
+    ctx.arc(dotX, dotY, 18, 0, Math.PI * 2);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fill();
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = '#0D0B14';
+    ctx.stroke();
+  }
+
+  // Top 2 live store proof rows (no personal info)
+  const rawSources = result.mode === 'best' ? result.sources : result.cheaper_sources;
+  const previewSources = Array.isArray(rawSources) ? rawSources.slice(0, 2) : [];
+  let listY = meterY + 74;
+  if (previewSources.length > 0) {
+    ctx.fillStyle = '#A89FB3';
+    ctx.font = '600 22px "IBM Plex Sans", sans-serif';
+    ctx.fillText(isBestMode ? 'LIVE LISTINGS FOUND' : 'CHEAPER LISTINGS FOUND', 88, listY);
+    listY += 26;
+    for (const s of previewSources) {
+      drawRoundedRect(ctx, 88, listY, W - 176, 76, 16);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.04)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.09)';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      ctx.fillStyle = '#F5F3F7';
+      ctx.font = '600 26px "IBM Plex Sans", sans-serif';
+      const storeName = String(s.name || 'Store').slice(0, 32);
+      ctx.fillText(storeName, 118, listY + 47);
+
+      const priceLabel = formatMoney(s.price, s.display_currency || currency);
+      ctx.fillStyle = '#6EE7B7';
+      ctx.font = '700 28px "Space Grotesk", sans-serif';
+      const pw = ctx.measureText(priceLabel).width;
+      ctx.fillText(priceLabel, W - 118 - pw, listY + 48);
+      listY += 92;
+    }
+  }
+
+  // Footer with referral invite URL
+  const footerY = H - 122;
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.1)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(88, footerY - 38);
+  ctx.lineTo(W - 88, footerY - 38);
+  ctx.stroke();
+
+  ctx.fillStyle = '#A89FB3';
+  ctx.font = '500 23px "IBM Plex Sans", sans-serif';
+  ctx.fillText('Checked live across real stores · Try free:', 88, footerY + 8);
+
+  const inviteUrlDisplay = getReferralInviteUrl().replace(/^https?:\/\//i, '');
+  ctx.fillStyle = '#C4B5FD';
+  ctx.font = '700 24px "Space Grotesk", sans-serif';
+  const urlW = ctx.measureText(inviteUrlDisplay).width;
+  ctx.fillText(inviteUrlDisplay, W - 88 - urlW, footerY + 8);
+
+  return new Promise((resolve) => {
+    canvas.toBlob((blob) => resolve(blob), 'image/png');
+  });
+}
+
+let activeShareCardState = null;
+
+function closeShareCardModal() {
+  if (els.shareCardModalBackdrop) els.shareCardModalBackdrop.hidden = true;
+  if (activeShareCardState?.objectUrl) {
+    URL.revokeObjectURL(activeShareCardState.objectUrl);
+  }
+  activeShareCardState = null;
+}
+
+async function openShareCardModal(result) {
+  const payload = getSharePayloadForResult(result);
+  if (!payload || !els.shareCardModalBackdrop) return;
+
+  if (activeShareCardState?.objectUrl) {
+    URL.revokeObjectURL(activeShareCardState.objectUrl);
+  }
+  activeShareCardState = {
+    blob: null,
+    objectUrl: null,
+    payload,
+  };
+
+  if (els.shareCardModalFeedback) els.shareCardModalFeedback.hidden = true;
+  if (els.shareCardPreviewImg) {
+    els.shareCardPreviewImg.hidden = true;
+    els.shareCardPreviewImg.removeAttribute('src');
+  }
+  if (els.shareCardGenerating) els.shareCardGenerating.hidden = false;
+  els.shareCardModalBackdrop.hidden = false;
+
+  const blob = await renderVerdictCardBlob(result);
+  if (!activeShareCardState || els.shareCardModalBackdrop.hidden) return;
+  if (blob) {
+    const objectUrl = URL.createObjectURL(blob);
+    activeShareCardState.blob = blob;
+    activeShareCardState.objectUrl = objectUrl;
+    if (els.shareCardPreviewImg) {
+      els.shareCardPreviewImg.src = objectUrl;
+      els.shareCardPreviewImg.hidden = false;
+    }
+    if (els.shareCardGenerating) els.shareCardGenerating.hidden = true;
+  } else if (els.shareCardGenerating) {
+    els.shareCardGenerating.textContent = 'Preview unavailable — use Copy text + link below.';
+  }
+}
+
+function downloadShareCardBlob() {
+  if (!activeShareCardState?.objectUrl) return false;
+  const a = document.createElement('a');
+  a.href = activeShareCardState.objectUrl;
+  a.download = activeShareCardState.payload.filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  return true;
+}
+
+async function shareInviteLink(feedbackEl) {
+  const inviteUrl = getReferralInviteUrl();
+  const shareText = `Check if a price is fair before you buy on Zilar — use my link for +2 bonus checks today: ${inviteUrl}`;
   if (typeof navigator.share === 'function') {
     try {
       await navigator.share({
-        title: 'Zilar price check',
-        text,
-        url: 'https://zilar.vercel.app/',
+        title: 'Zilar — fair price check',
+        text: 'Check real live prices before you buy. Use my invite link for +2 bonus checks today:',
+        url: inviteUrl,
       });
-      track('verdict_shared', { method: 'native' });
+      track('referral_shared', { method: 'native' });
       return;
     } catch (err) {
       if (err?.name === 'AbortError') return;
     }
   }
-  const copied = await copyTextSafe(text);
+  const copied = await copyTextSafe(shareText);
   if (copied) {
-    track('verdict_shared', { method: 'copy' });
-    showShareFeedback(feedbackEl, 'Copied verdict — paste it into WhatsApp or anywhere.');
+    track('referral_shared', { method: 'copy' });
+    showShareFeedback(feedbackEl, 'Invite link copied! Share it to unlock +3 checks when they scan.');
   } else {
-    showShareFeedback(feedbackEl, 'Could not copy — try selecting the text manually.');
+    showShareFeedback(feedbackEl, 'Copy the link above and send it to a friend.');
   }
 }
 
 if (els.shareVerdictBtn) {
   els.shareVerdictBtn.addEventListener('click', () => {
-    triggerShare(buildShareTextFromResult(state.lastResult), els.shareFeedback);
+    openShareCardModal(state.lastResult);
+  });
+}
+
+if (els.shareCardCloseBtn) {
+  els.shareCardCloseBtn.addEventListener('click', closeShareCardModal);
+}
+
+if (els.shareCardModalBackdrop) {
+  els.shareCardModalBackdrop.addEventListener('click', (e) => {
+    if (e.target === els.shareCardModalBackdrop) closeShareCardModal();
+  });
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && els.shareCardModalBackdrop && !els.shareCardModalBackdrop.hidden) {
+    closeShareCardModal();
+  }
+});
+
+if (els.shareCardNativeBtn) {
+  els.shareCardNativeBtn.addEventListener('click', async () => {
+    if (!activeShareCardState) return;
+    const { blob, payload } = activeShareCardState;
+    if (blob && typeof File !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        const file = new File([blob], payload.filename, { type: 'image/png' });
+        if (!navigator.canShare || navigator.canShare({ files: [file] })) {
+          await navigator.share({
+            title: 'Zilar price check',
+            text: payload.text,
+            url: payload.inviteUrl,
+            files: [file],
+          });
+          track('verdict_shared', { method: 'native_card' });
+          return;
+        }
+      } catch (err) {
+        if (err?.name === 'AbortError') return;
+      }
+    }
+    if (typeof navigator.share === 'function') {
+      try {
+        await navigator.share({
+          title: 'Zilar price check',
+          text: payload.text,
+          url: payload.inviteUrl,
+        });
+        track('verdict_shared', { method: 'native_text' });
+        return;
+      } catch (err) {
+        if (err?.name === 'AbortError') return;
+      }
+    }
+    const downloaded = downloadShareCardBlob();
+    const copied = await copyTextSafe(payload.text);
+    track('verdict_shared', { method: downloaded ? 'download_copy' : 'copy' });
+    showShareFeedback(
+      els.shareCardModalFeedback,
+      downloaded
+        ? 'Saved verdict card image and copied invite text!'
+        : copied
+          ? 'Copied verdict + invite link!'
+          : 'Use Save image or Copy text + link below.'
+    );
+  });
+}
+
+if (els.shareCardDownloadBtn) {
+  els.shareCardDownloadBtn.addEventListener('click', () => {
+    if (downloadShareCardBlob()) {
+      track('verdict_card_downloaded');
+      showShareFeedback(els.shareCardModalFeedback, 'Saved verdict card PNG!');
+    }
+  });
+}
+
+if (els.shareCardCopyBtn) {
+  els.shareCardCopyBtn.addEventListener('click', async () => {
+    if (!activeShareCardState) return;
+    const copied = await copyTextSafe(activeShareCardState.payload.text);
+    if (copied) {
+      track('verdict_shared', { method: 'copy' });
+      showShareFeedback(els.shareCardModalFeedback, 'Copied verdict + your invite link!');
+    } else {
+      showShareFeedback(els.shareCardModalFeedback, 'Could not copy — try selecting manually.');
+    }
+  });
+}
+
+if (els.lockedCopyReferralBtn) {
+  els.lockedCopyReferralBtn.addEventListener('click', async () => {
+    const copied = await copyTextSafe(getReferralInviteUrl());
+    showShareFeedback(
+      els.lockedReferralFeedback,
+      copied ? 'Invite link copied! +3 checks unlock once your friend scans.' : 'Select and copy your link above.'
+    );
+  });
+}
+
+if (els.lockedShareReferralBtn) {
+  els.lockedShareReferralBtn.addEventListener('click', () => {
+    shareInviteLink(els.lockedReferralFeedback);
+  });
+}
+
+if (els.lockedRefreshQuotaBtn) {
+  els.lockedRefreshQuotaBtn.addEventListener('click', async () => {
+    await refreshScanStatus();
+    if (hasScansLeft()) {
+      showReferralBanner('Bonus checks unlocked! You can scan again.');
+      showView(els.scanView);
+    } else {
+      showShareFeedback(els.lockedReferralFeedback, 'Still 0 checks left — once a friend finishes a scan, tap refresh.');
+    }
+  });
+}
+
+if (els.settingsCopyReferralBtn) {
+  els.settingsCopyReferralBtn.addEventListener('click', async () => {
+    const copied = await copyTextSafe(getReferralInviteUrl());
+    showShareFeedback(
+      els.settingsReferralFeedback,
+      copied ? 'Invite link copied!' : 'Select and copy your link above.'
+    );
+  });
+}
+
+if (els.settingsShareReferralBtn) {
+  els.settingsShareReferralBtn.addEventListener('click', () => {
+    shareInviteLink(els.settingsReferralFeedback);
   });
 }
 
@@ -3667,7 +4262,7 @@ function wireAccountAndDashboard() {
 
   if (els.dashboardShareBtn) {
     els.dashboardShareBtn.addEventListener('click', () => {
-      triggerShare(buildShareTextFromSavedScan(state.activeDashboardScan), els.dashboardShareFeedback);
+      openShareCardModal(normalizeSavedScanForShare(state.activeDashboardScan));
     });
   }
 
@@ -3913,5 +4508,5 @@ initTheme();
 initPwa();
 applyDeepLinkPrefill();
 detectLocation();
-refreshScanStatus();
+refreshScanStatus().then(() => claimIncomingReferralOnLoad());
 initAuth();

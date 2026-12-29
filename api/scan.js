@@ -17,6 +17,12 @@ import {
   findCachedMarketScan,
   storeCachedMarketScan,
 } from './_lib/marketCache.js';
+import {
+  getOrCreateReferralInfo,
+  getReferralBonusToday,
+  claimReferralCode,
+  awardReferrerOnFirstScan,
+} from './_lib/referrals.js';
 
 function getAiClient() {
   const apiKey = process.env.GEMINI_API_KEY;
@@ -65,16 +71,47 @@ function withTimeout(promise, ms, label) {
 // anonymous one. See getModeCount in ipLimit.js for why this changes which
 // column the count actually follows.
 async function getScanStatus({ ipHash, userId, isAdmin = false }) {
-  const count = await getModeCount({ ipHash, userId, modes: ['check', 'best'] });
+  const [count, bonusToday, referral] = await Promise.all([
+    getModeCount({ ipHash, userId, modes: ['check', 'best'] }),
+    isAdmin ? Promise.resolve(0) : getReferralBonusToday({ ipHash, userId }),
+    getOrCreateReferralInfo({ ipHash, userId }),
+  ]);
   if (isAdmin) {
-    return { used: count || 0, limit: null, unlimited: true, isAdmin: true, resetsAt: null };
+    return {
+      used: count || 0,
+      limit: null,
+      baseLimit: null,
+      bonusToday: 0,
+      unlimited: true,
+      isAdmin: true,
+      resetsAt: null,
+      referral,
+    };
   }
+  const safeBonus = Math.max(0, Number(bonusToday) || 0);
+  const effectiveLimit = FREE_SCAN_LIMIT + safeBonus;
   if (count == null) {
     // Fail open on a read error — a broken limit check should not block
     // real usage; the write step below is what actually matters.
-    return { used: 0, limit: FREE_SCAN_LIMIT, unlimited: false, resetsAt: nextMidnightUTC() };
+    return {
+      used: 0,
+      limit: effectiveLimit,
+      baseLimit: FREE_SCAN_LIMIT,
+      bonusToday: safeBonus,
+      unlimited: false,
+      resetsAt: nextMidnightUTC(),
+      referral,
+    };
   }
-  return { used: count, limit: FREE_SCAN_LIMIT, unlimited: false, resetsAt: nextMidnightUTC() };
+  return {
+    used: count,
+    limit: effectiveLimit,
+    baseLimit: FREE_SCAN_LIMIT,
+    bonusToday: safeBonus,
+    unlimited: false,
+    resetsAt: nextMidnightUTC(),
+    referral,
+  };
 }
 
 async function recordScan({ ipHash, userId, mode }) {
@@ -833,6 +870,18 @@ export default async function handler(req, res) {
   }
 
   try {
+    const body = req.body || {};
+    if (body.action === 'claim_referral') {
+      const claimResult = await claimReferralCode({
+        code: body.referralCode,
+        ipHash,
+        userId,
+      });
+      const status = await getScanStatus({ ipHash, userId, isAdmin });
+      const httpStatus = claimResult.ok ? 200 : 400;
+      return res.status(httpStatus).json({ ...claimResult, status });
+    }
+
     // The photo itself never reaches this endpoint — it was only ever
     // needed for identification, which now happens in a prior call to
     // /api/identify (see that file). This endpoint takes the RESOLVED
@@ -1245,6 +1294,7 @@ Respond with ONLY valid JSON, no markdown fences, no extra commentary, in exactl
     // userId was already resolved at the top of the handler (needed early
     // for the quota check above), so it's just reused here, not re-fetched.
     await recordScan({ ipHash, userId, mode: scanMode });
+    const referralReward = await awardReferrerOnFirstScan({ ipHash, userId });
 
     // Awaited so a Vercel serverless function doesn't get frozen mid-write.
     // Photo storage runs ONLY when userId is present (private per-user bucket)
@@ -1275,6 +1325,7 @@ Respond with ONLY valid JSON, no markdown fences, no extra commentary, in exactl
     });
 
     parsed.history_saved = Boolean(userId && historyResult?.saved);
+    parsed.referral_rewarded = Boolean(referralReward?.rewarded);
 
     return res.status(200).json(parsed);
   } catch (err) {

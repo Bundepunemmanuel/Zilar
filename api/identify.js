@@ -20,7 +20,7 @@ function getAiClient() {
 }
 
 const MAX_IMAGE_BYTES = 6 * 1024 * 1024;
-const IDENTIFY_LIMIT = 15;
+const IDENTIFY_LIMIT = 25;
 const NO_MARK_PATTERN = /\bno (visible\s+)?(model number|brand mark(ing)?|logo|spec sticker|label)\b/i;
 
 function withTimeout(promise, ms, label) {

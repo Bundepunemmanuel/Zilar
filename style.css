@@ -2655,4 +2655,174 @@ body {
   border-top: 1px solid var(--border);
 }
 
+/* ---------- Referral invite banner & card ---------- */
+
+.referral-banner {
+  background: rgba(34, 197, 94, 0.12);
+  border: 1px solid rgba(34, 197, 94, 0.35);
+  color: var(--text);
+  border-radius: var(--radius);
+  padding: 10px 14px;
+  font-size: 0.875rem;
+  font-weight: 500;
+  margin-bottom: 14px;
+}
+
+.referral-banner--error {
+  background: rgba(234, 179, 8, 0.12);
+  border-color: rgba(234, 179, 8, 0.38);
+}
+
+.referral-card {
+  width: 100%;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 18px;
+  margin-top: 18px;
+}
+
+.referral-card-title {
+  font-family: var(--font-display);
+  font-size: 1rem;
+  font-weight: 700;
+  margin: 0 0 6px;
+  color: var(--text);
+}
+
+.referral-card-desc {
+  font-size: 0.875rem;
+  color: var(--text-muted);
+  margin: 0 0 14px;
+  line-height: 1.45;
+}
+
+.referral-link-row {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.referral-link-row--compact {
+  margin-top: 10px;
+  margin-bottom: 8px;
+}
+
+.referral-url-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 0.8125rem;
+  font-family: var(--font-body);
+}
+
+.referral-copy-btn {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.referral-card-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-items: center;
+}
+
+.referral-card-actions .primary-btn {
+  width: 100%;
+  margin-top: 0;
+}
+
+.referral-stats-line {
+  font-size: 0.8125rem;
+  color: var(--text-muted);
+  margin: 4px 0 0;
+}
+
+/* ---------- Shareable verdict card modal ---------- */
+
+.share-card-modal {
+  max-width: 460px;
+}
+
+.share-card-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.share-card-modal-header h2 {
+  margin: 0;
+}
+
+.icon-close-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 0.95rem;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.icon-close-btn:hover {
+  border-color: var(--accent);
+}
+
+.share-card-preview-wrap {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 10px;
+  margin-bottom: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 220px;
+}
+
+.share-card-preview-img {
+  width: 100%;
+  max-height: 380px;
+  object-fit: contain;
+  border-radius: 8px;
+  display: block;
+}
+
+.share-card-generating {
+  font-size: 0.875rem;
+  color: var(--text-muted);
+  margin: 0;
+}
+
+.share-card-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.share-card-actions .primary-btn {
+  grid-column: 1 / -1;
+  margin-top: 0;
+}
+
+.share-card-ref-note {
+  margin: 12px 0 0;
+  font-size: 0.78125rem;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+
 

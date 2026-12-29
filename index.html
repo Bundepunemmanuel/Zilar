@@ -35,7 +35,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/style.css?v=3" />
+  <link rel="stylesheet" href="/style.css?v=4" />
 
   <!-- Google Analytics 4 -->
   <script async src="https://www.googletagmanager.com/gtag/js?id=G-V8F22HR6DF"></script>
@@ -125,6 +125,7 @@
         </div>
       </div>
 
+      <div class="referral-banner" id="referralClaimBanner" role="status" aria-live="polite" hidden></div>
       <p class="scan-retry-message" id="scanRetryMessage" hidden></p>
       <p class="inline-error" id="scanErrorMessage" hidden></p>
 
@@ -397,6 +398,20 @@
     <section class="view" id="lockedView" hidden>
       <h1 class="headline">You've used today's free checks.</h1>
       <p class="subhead" id="lockedSubhead">Your free checks reset at midnight UTC.</p>
+
+      <div class="referral-card" id="lockedReferralCard">
+        <p class="referral-card-title">Unlock +3 more checks today</p>
+        <p class="referral-card-desc">Invite a friend to check a price on Zilar. Once they run their first scan, you get +3 bonus checks today (and they get +2).</p>
+        <div class="referral-link-row">
+          <input type="text" id="lockedReferralUrlInput" class="referral-url-input" readonly aria-label="Your invite link" />
+          <button type="button" class="secondary-btn referral-copy-btn" id="lockedCopyReferralBtn">Copy link</button>
+        </div>
+        <div class="referral-card-actions">
+          <button type="button" class="primary-btn" id="lockedShareReferralBtn">Share invite link</button>
+          <button type="button" class="text-link text-link--small" id="lockedRefreshQuotaBtn">Already invited? Refresh check count</button>
+        </div>
+        <p class="share-feedback" id="lockedReferralFeedback" role="status" aria-live="polite" hidden></p>
+      </div>
     </section>
 
     <!-- EMAIL CONFIRMATION (dedicated page for pending signup & confirmed landing) -->
@@ -562,6 +577,18 @@
           <button class="secondary-btn settings-row-btn" id="settingsInstallBtn" type="button">Install</button>
         </div>
       </div>
+
+      <div class="settings-card" id="settingsReferralCard">
+        <h2 class="settings-card-title">Invite friends</h2>
+        <p class="settings-row-label">Share your link — get +3 bonus checks today whenever a friend runs their first price check (they get +2).</p>
+        <div class="referral-link-row referral-link-row--compact">
+          <input type="text" id="settingsReferralUrlInput" class="referral-url-input" readonly aria-label="Your invite link" />
+          <button type="button" class="secondary-btn settings-row-btn" id="settingsCopyReferralBtn">Copy</button>
+          <button type="button" class="secondary-btn settings-row-btn" id="settingsShareReferralBtn">Share</button>
+        </div>
+        <p class="referral-stats-line" id="settingsReferralStats"></p>
+        <p class="share-feedback" id="settingsReferralFeedback" role="status" aria-live="polite" hidden></p>
+      </div>
     </section>
 
     <!-- ADMIN TAB (only shown when server confirms email is in ADMIN_EMAILS) -->
@@ -715,6 +742,27 @@
       </div>
     </div>
 
+    <!-- SHARE VERDICT CARD MODAL -->
+    <div class="modal-backdrop" id="shareCardModalBackdrop" hidden>
+      <div class="modal share-card-modal" role="dialog" aria-modal="true" aria-labelledby="shareCardModalTitle">
+        <div class="share-card-modal-header">
+          <h2 id="shareCardModalTitle">Share price check</h2>
+          <button type="button" class="icon-close-btn" id="shareCardCloseBtn" aria-label="Close share preview">✕</button>
+        </div>
+        <div class="share-card-preview-wrap">
+          <img id="shareCardPreviewImg" class="share-card-preview-img" alt="Shareable Zilar price check card" hidden />
+          <p class="share-card-generating" id="shareCardGenerating">Creating verdict card…</p>
+        </div>
+        <div class="share-card-actions">
+          <button type="button" class="primary-btn" id="shareCardNativeBtn">Share card</button>
+          <button type="button" class="secondary-btn" id="shareCardDownloadBtn">Save image</button>
+          <button type="button" class="secondary-btn" id="shareCardCopyBtn">Copy text + link</button>
+        </div>
+        <p class="share-feedback" id="shareCardModalFeedback" role="status" aria-live="polite" hidden></p>
+        <p class="share-card-ref-note">Includes your invite link — earn +3 bonus checks when a friend runs a scan.</p>
+      </div>
+    </div>
+
     <!-- OFFLINE STATUS BANNER -->
     <div class="offline-banner" id="offlineBanner" role="status" aria-live="polite" hidden>
       You're offline — live price checks need internet.
@@ -724,6 +772,6 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="/script.js?v=3"></script>
+  <script src="/script.js?v=4"></script>
 </body>
 </html>
