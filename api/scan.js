@@ -32,6 +32,9 @@ function getTavilyApiKey() {
 function getExaApiKey() {
   return process.env.EXA_API_KEY;
 }
+function getSerpApiKey() {
+  return process.env.SERPAPI_API_KEY;
+}
 
 const FREE_SCAN_LIMIT = 3;
 const MAX_ASKING_PRICE = 100_000_000; // sanity ceiling against fat-fingered input, not a real-world price cap
@@ -201,22 +204,68 @@ async function searchExa(query, apiKey) {
   }));
 }
 
-async function searchWithFallback(query) {
-  const tavilyKey = getTavilyApiKey();
-  if (tavilyKey) {
-    try {
-      const results = await searchTavily(query, tavilyKey);
-      if (results.length > 0) return results;
-    } catch (e) {
-      console.error('Tavily search failed, falling back to Exa:', e?.message || e);
-    }
+async function searchSerpApi(query, apiKey) {
+  const params = new URLSearchParams({
+    engine: 'google_shopping',
+    q: query,
+    hl: 'en',
+    num: '10',
+    api_key: apiKey,
+  });
+  const res = await fetch(`https://serpapi.com/search.json?${params.toString()}`, {
+    method: 'GET',
+    signal: AbortSignal.timeout(8000),
+  });
+  if (!res.ok) {
+    throw new Error(`SerpApi HTTP ${res.status}`);
   }
-  const exaKey = getExaApiKey();
-  if (exaKey) {
+  const data = await res.json();
+  const shopping = Array.isArray(data.shopping_results) ? data.shopping_results : [];
+  if (shopping.length > 0) {
+    return shopping.slice(0, 8).map((r) => {
+      const priceText = r.price || (r.extracted_price != null ? String(r.extracted_price) : '');
+      const sourceText = r.source ? `Store: ${r.source}` : '';
+      const condText = r.second_hand_condition ? `Condition: ${r.second_hand_condition}` : '';
+      const snippet = [priceText ? `Price: ${priceText}` : '', sourceText, condText, r.delivery || '']
+        .filter(Boolean)
+        .join(' | ');
+      return {
+        title: r.title || r.source || 'Listing',
+        content: snippet || r.title || '',
+        url: r.link || r.product_link || '',
+        image: r.thumbnail || null,
+      };
+    }).filter((r) => Boolean(r.url));
+  }
+
+  // Fallback to organic Google results if Google Shopping returned empty
+  const organic = Array.isArray(data.organic_results) ? data.organic_results : [];
+  return organic.slice(0, 8).map((r) => ({
+    title: r.title || '',
+    content: r.snippet || '',
+    url: r.link || '',
+    image: r.thumbnail || null,
+  })).filter((r) => Boolean(r.url));
+}
+
+async function searchWithFallback(query) {
+  const providers = [
+    { name: 'Tavily', key: getTavilyApiKey(), fn: searchTavily },
+    { name: 'Exa', key: getExaApiKey(), fn: searchExa },
+    { name: 'SerpApi', key: getSerpApiKey(), fn: searchSerpApi },
+  ];
+
+  for (const p of providers) {
+    if (!p.key) continue;
     try {
-      return await searchExa(query, exaKey);
+      const results = await p.fn(query, p.key);
+      if (Array.isArray(results) && results.length > 0) {
+        return results;
+      }
+      console.warn(`${p.name} returned 0 results, trying next provider...`);
     } catch (e) {
-      console.error('Exa search also failed:', e?.message || e);
+      // Never log full URLs containing API keys — only status/message
+      console.error(`${p.name} search failed, trying next provider:`, e?.message || 'error');
     }
   }
   return [];

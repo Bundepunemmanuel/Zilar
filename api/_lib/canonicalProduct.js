@@ -1,4 +1,5 @@
 import { getSupabaseClient } from './supabase.js';
+import { SEO_STARTER_CATALOG } from './seoCatalog.js';
 
 // Words that don't distinguish one core product identity from another when
 // matching naming variants across scans (e.g. "Apple iPhone 15 Pro (Unlocked)"
@@ -9,9 +10,20 @@ const NOISE_TOKENS = new Set([
   'version', 'variant', 'standard', 'unlocked', 'sealed',
 ]);
 
+// Extra descriptive category words stripped ONLY when matching against our
+// fixed SEO_STARTER_CATALOG so "Sony WH-1000XM5" matches
+// "Sony WH-1000XM5 Wireless Headphones" without collapsing distinct models.
+const STARTER_DESC_TOKENS = new Set([
+  'wireless', 'headphones', 'headphone', 'earbuds', 'speaker', 'portable',
+  'bluetooth', 'laptop', 'gaming', 'smartphone', 'smartwatch', 'phone',
+  'camera', 'mirrorless', 'vlogging', 'kit', 'console', 'controller', 'vr',
+  'headset', 'gps', 'watch', 'inch', 'disc', 'shoes', 'sneakers', 'tablet',
+]);
+
 // Similarity threshold for collapsing two slightly different product strings
 // into the same canonical product row.
 const TOKEN_JACCARD_THRESHOLD = 0.85;
+const STARTER_MATCH_THRESHOLD = 0.78;
 const CANDIDATE_FETCH_LIMIT = 400;
 
 // In-memory fallback when Supabase is not configured locally.
@@ -87,6 +99,58 @@ function formatCanonicalDisplayName(productName, brand) {
   return `${cleanBrand} ${cleanName}`.trim();
 }
 
+function tokenizeForStarterMatch(normalizedKey) {
+  return new Set(
+    normalizedKey
+      .split(/\s+/)
+      .filter((t) => t.length > 0 && !NOISE_TOKENS.has(t) && !STARTER_DESC_TOKENS.has(t))
+  );
+}
+
+const STARTER_INDEX = SEO_STARTER_CATALOG.map((item) => {
+  const norm = normalizeProductKey(item.name, item.brand);
+  return {
+    item,
+    slug: item.slug,
+    norm,
+    tokens: tokenizeForStarterMatch(norm),
+  };
+});
+
+export function findMatchingStarterProduct(productName, brand = null) {
+  const cleanName = cleanRawString(productName);
+  const cleanBrand = cleanRawString(brand) || null;
+  if (!cleanName) return null;
+
+  const incomingSlug = slugifyProductName(cleanName, cleanBrand);
+  const incomingNorm = normalizeProductKey(cleanName, cleanBrand);
+  const incomingTokens = tokenizeForStarterMatch(incomingNorm);
+  if (incomingTokens.size === 0) return null;
+
+  let best = null;
+  let bestScore = 0;
+
+  for (const entry of STARTER_INDEX) {
+    if (entry.slug === incomingSlug || entry.norm === incomingNorm) {
+      return entry.item;
+    }
+    if (
+      cleanBrand &&
+      entry.item.brand &&
+      entry.item.brand.toLowerCase() !== cleanBrand.toLowerCase()
+    ) {
+      continue;
+    }
+    if (!numericTokensMatch(incomingTokens, entry.tokens)) continue;
+    const score = tokenJaccard(incomingTokens, entry.tokens);
+    if (score >= STARTER_MATCH_THRESHOLD && score > bestScore) {
+      bestScore = score;
+      best = entry.item;
+    }
+  }
+  return best;
+}
+
 export async function resolveCanonicalProductId({
   productName,
   brand = null,
@@ -100,6 +164,7 @@ export async function resolveCanonicalProductId({
   if (!normalizedKey) return null;
   const incomingTokens = tokenizeProductKey(normalizedKey);
   if (incomingTokens.size === 0) return null;
+  const starterMatch = findMatchingStarterProduct(cleanName, cleanBrand);
 
   try {
     const supabase = getSupabaseClient();
@@ -139,17 +204,28 @@ export async function resolveCanonicalProductId({
         return bestMatch.id;
       }
 
-      // 3. Create new canonical product
+      // 3. Prefer starter catalog canonical slug/name if matched
+      const baseSlug = starterMatch ? starterMatch.slug : slugifyProductName(cleanName, cleanBrand);
+      if (starterMatch) {
+        const existingStarter = memoryProducts.find((p) => p.canonical_slug === starterMatch.slug);
+        if (existingStarter) {
+          memoryAliases.set(normalizedKey, existingStarter.id);
+          if (incrementScanCount) {
+            existingStarter.scan_count = (existingStarter.scan_count || 0) + 1;
+            existingStarter.updated_at = new Date().toISOString();
+          }
+          return existingStarter.id;
+        }
+      }
       const id = `mem-prod-${memoryProducts.length + 1}`;
-      const baseSlug = slugifyProductName(cleanName, cleanBrand);
       const slug = memoryProducts.some((p) => p.canonical_slug === baseSlug)
         ? `${baseSlug}-${memoryProducts.length + 1}`
         : baseSlug;
       memoryProducts.push({
         id,
         canonical_slug: slug,
-        canonical_name: formatCanonicalDisplayName(cleanName, cleanBrand),
-        brand: cleanBrand,
+        canonical_name: starterMatch ? starterMatch.name : formatCanonicalDisplayName(cleanName, cleanBrand),
+        brand: starterMatch?.brand || cleanBrand,
         scan_count: incrementScanCount ? 1 : 0,
         created_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
@@ -173,7 +249,28 @@ export async function resolveCanonicalProductId({
 
     let matchedProductId = aliasHit?.product_id || null;
 
-    // 2. Fuzzy token match against recent canonical products when alias misses
+    // 2. If this scan maps to a starter catalog guide, check its exact canonical slug first
+    if (!matchedProductId && starterMatch) {
+      const { data: starterProd } = await supabase
+        .from('products')
+        .select('id')
+        .eq('canonical_slug', starterMatch.slug)
+        .maybeSingle();
+      if (starterProd?.id) {
+        matchedProductId = starterProd.id;
+        await supabase.from('product_aliases').upsert(
+          {
+            normalized_key: normalizedKey,
+            raw_name: cleanName,
+            brand: cleanBrand,
+            product_id: matchedProductId,
+          },
+          { onConflict: 'normalized_key' }
+        );
+      }
+    }
+
+    // 3. Fuzzy token match against recent canonical products when alias misses
     if (!matchedProductId) {
       let query = supabase
         .from('products')
@@ -216,9 +313,9 @@ export async function resolveCanonicalProductId({
       }
     }
 
-    // 3. Create new canonical product if no existing match found
+    // 4. Create new canonical product if no existing match found (preferring starter slug/name)
     if (!matchedProductId) {
-      const baseSlug = slugifyProductName(cleanName, cleanBrand);
+      const baseSlug = starterMatch ? starterMatch.slug : slugifyProductName(cleanName, cleanBrand);
       const uniqueSlug = `${baseSlug}-${Math.random().toString(36).slice(2, 6)}`;
       let canonicalSlug = baseSlug;
 
@@ -235,8 +332,8 @@ export async function resolveCanonicalProductId({
         .from('products')
         .insert({
           canonical_slug: canonicalSlug,
-          canonical_name: formatCanonicalDisplayName(cleanName, cleanBrand),
-          brand: cleanBrand,
+          canonical_name: starterMatch ? starterMatch.name : formatCanonicalDisplayName(cleanName, cleanBrand),
+          brand: starterMatch?.brand || cleanBrand,
           scan_count: incrementScanCount ? 1 : 0,
         })
         .select('id')

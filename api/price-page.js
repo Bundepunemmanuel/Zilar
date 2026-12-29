@@ -1,4 +1,5 @@
 import { getSupabaseClient } from './_lib/supabase.js';
+import { findMatchingStarterProduct } from './_lib/canonicalProduct.js';
 import {
   SEO_STARTER_CATALOG,
   SEO_STARTER_BY_SLUG,
@@ -303,11 +304,26 @@ async function fetchProductGuideData(slug, targetCurrency) {
 
   if (supabase) {
     try {
-      const { data: prod } = await supabase
+      let { data: prod } = await supabase
         .from('products')
         .select('id, canonical_slug, canonical_name, brand, scan_count, updated_at')
         .eq('canonical_slug', slug)
         .maybeSingle();
+
+      // Also match older scan rows created under variant slugs before starter-slug matching.
+      if (!prod?.id && starter) {
+        let q = supabase
+          .from('products')
+          .select('id, canonical_slug, canonical_name, brand, scan_count, updated_at')
+          .order('updated_at', { ascending: false })
+          .limit(120);
+        if (starter.brand) q = q.ilike('brand', starter.brand);
+        const { data: candidates } = await q;
+        prod =
+          (Array.isArray(candidates) ? candidates : []).find(
+            (c) => findMatchingStarterProduct(c.canonical_name, c.brand)?.slug === starter.slug
+          ) || null;
+      }
 
       if (prod?.id) {
         dbProduct = prod;
@@ -1212,7 +1228,7 @@ export default async function handler(req, res) {
     if (!slug) {
       const html = await renderDirectoryPage(req, origin);
       res.setHeader('Content-Type', 'text/html; charset=utf-8');
-      res.setHeader('Cache-Control', 'public, s-maxage=43200, stale-while-revalidate=604800');
+      res.setHeader('Cache-Control', 'public, s-maxage=300, stale-while-revalidate=3600');
       return res.status(200).send(html);
     }
 
@@ -1242,7 +1258,7 @@ export default async function handler(req, res) {
 
     const html = renderProductPage(guide, origin);
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
-    res.setHeader('Cache-Control', 'public, s-maxage=43200, stale-while-revalidate=604800');
+    res.setHeader('Cache-Control', 'public, s-maxage=300, stale-while-revalidate=3600');
     return res.status(200).send(html);
   } catch (err) {
     console.error('price-page error:', err?.message || err);

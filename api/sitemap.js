@@ -123,6 +123,6 @@ ${Array.from(urls.values())
 </urlset>`;
 
   res.setHeader('Content-Type', 'application/xml; charset=utf-8');
-  res.setHeader('Cache-Control', 'public, s-maxage=43200, stale-while-revalidate=86400');
+  res.setHeader('Cache-Control', 'public, s-maxage=1800, stale-while-revalidate=86400');
   return res.status(200).send(xml);
 }
